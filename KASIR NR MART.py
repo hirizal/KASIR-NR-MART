@@ -1,6 +1,14 @@
 import datetime
+import numpy as np
+import cv2
 import streamlit as st
 import streamlit.components.v1 as components
+
+try:
+    from pyzbar.pyzbar import decode as decode_barcode
+    PYZBAR_TERSEDIA = True
+except ImportError:
+    PYZBAR_TERSEDIA = False
 
 st.set_page_config(page_title="Kasir NR Mart", layout="wide")
 
@@ -34,196 +42,206 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-st.title("Kasir NR Mart")
+def format_rp(angka):
+    return "{:,}".format(int(angka))
 
-# 1. Katalog awal disimpan di session_state agar bisa ditambah lewat aplikasi
+# --- 1. DATA KATALOG AWAL (PLU, BARCODE, NAMA, VARIAN, HARGA, STOK) ---
 if "katalog" not in st.session_state:
     st.session_state.katalog = [
         {
-            "kode": "MNM01",
+            "plu": "PLU001",
+            "barcode": "8991001001",
             "nama": "Teh Botol",
-            "varian": {"Original 350ml": 4_000, "Less Sugar 350ml": 4_000, "Kotak 250ml": 3_500},
+            "varian": "Original 350ml",
+            "harga": 4_000,
+            "stok": 50,
         },
         {
-            "kode": "MNM02",
+            "plu": "PLU002",
+            "barcode": "8991001002",
+            "nama": "Teh Botol",
+            "varian": "Kotak 250ml",
+            "harga": 3_500,
+            "stok": 40,
+        },
+        {
+            "plu": "PLU003",
+            "barcode": "8992002001",
             "nama": "Air Mineral",
-            "varian": {"Botol 600ml": 3_500, "Botol 1500ml": 6_000, "Gelas 220ml": 1_000},
+            "varian": "Botol 600ml",
+            "harga": 3_500,
+            "stok": 100,
         },
         {
-            "kode": "MKN01",
+            "plu": "PLU004",
+            "barcode": "8993003001",
             "nama": "Mi Instan",
-            "varian": {"Goreng Original": 3_200, "Goreng Rendang": 3_500, "Kuah Soto": 3_000},
+            "varian": "Goreng Original",
+            "harga": 3_200,
+            "stok": 80,
         },
         {
-            "kode": "MKN02",
-            "nama": "Keripik Kentang",
-            "varian": {"Rumput Laut 68g": 11_500, "Sapi Panggang 68g": 11_500, "Original 120g": 18_000},
-        },
-        {
-            "kode": "SBN01",
+            "plu": "PLU005",
+            "barcode": "8994004001",
             "nama": "Sabun Mandi Cair",
-            "varian": {"Refill 450ml": 22_000, "Botol 250ml": 18_500, "Paket Hemat": 35_000},
+            "varian": "Refill 450ml",
+            "harga": 22_000,
+            "stok": 25,
         },
     ]
 
 if "keranjang" not in st.session_state:
     st.session_state.keranjang = []
 
-# --- SIDEBAR: INPUT BARANG BARU & KODE ---
+if "hasil_scan" not in st.session_state:
+    st.session_state.hasil_scan = ""
+
+st.title("Kasir NR Mart")
+
+# --- SIDEBAR: KELOLA ITEM, PLU, BARCODE & STOK ---
 with st.sidebar:
-    st.header("Input Barang Baru")
-    st.caption("Jika kode sudah ada, varian baru akan ditambahkan ke barang tersebut.")
+    st.header("Kelola Barang & Stok")
+    tab_tambah, tab_edit, tab_hapus = st.tabs(["Tambah", "Edit PLU/Stok", "Hapus"])
 
-    with st.form("form_barang_baru", clear_on_submit=True):
-        kode_baru = st.text_input("Kode Barang (Contoh: MNM03)").strip().upper()
-        nama_baru = st.text_input("Nama Barang (Contoh: Kopi Susu)").strip()
-        varian_baru = st.text_input("Nama Varian (Contoh: Botol 250ml)").strip()
-        harga_baru = st.number_input("Harga Satuan (Rp)", min_value=500, step=500, value=5_000)
+    # TAB 1: TAMBAH ITEM BARU
+    with tab_tambah:
+        with st.form("form_tambah_item", clear_on_submit=True):
+            plu_baru = st.text_input("PLU Barang (Contoh: PLU006)").strip().upper()
+            barcode_baru = st.text_input("Nomor Barcode (Contoh: 8995005001)").strip()
+            nama_baru = st.text_input("Nama Barang").strip()
+            varian_baru = st.text_input("Varian / Ukuran").strip()
+            harga_baru = st.number_input("Harga Satuan (Rp)", min_value=100, step=500, value=5_000)
+            stok_baru = st.number_input("Stok Awal", min_value=0, step=1, value=10)
 
-        simpan_barang = st.form_submit_button("Simpan ke Katalog", type="primary", use_container_width=True)
-
-        if simpan_barang:
-            if not kode_baru or not nama_baru or not varian_baru:
-                st.error("Kode, Nama Barang, dan Varian wajib diisi!")
-            else:
-                barang_ditemukan = False
-                for item in st.session_state.katalog:
-                    if item["kode"] == kode_baru:
-                        item["varian"][varian_baru] = harga_baru
-                        barang_ditemukan = True
-                        st.success("Varian baru berhasil ditambahkan ke " + item["nama"] + "!")
-                        break
-
-                if not barang_ditemukan:
+            if st.form_submit_button("Simpan Item Baru", type="primary", use_container_width=True):
+                if not plu_baru or not nama_baru or not varian_baru:
+                    st.error("PLU, Nama Barang, dan Varian wajib diisi!")
+                elif any(x["plu"] == plu_baru for x in st.session_state.katalog):
+                    st.error("PLU '" + plu_baru + "' sudah terdaftar! Gunakan menu Edit.")
+                else:
                     st.session_state.katalog.append({
-                        "kode": kode_baru,
+                        "plu": plu_baru,
+                        "barcode": barcode_baru if barcode_baru else "-",
                         "nama": nama_baru,
-                        "varian": {varian_baru: harga_baru},
+                        "varian": varian_baru,
+                        "harga": harga_baru,
+                        "stok": stok_baru,
                     })
-                    st.success("Barang baru '" + nama_baru + "' berhasil disimpan!")
+                    st.success("Item '" + nama_baru + "' (" + plu_baru + ") ditambahkan!")
+                    st.rerun()
+
+    # TAB 2: EDIT ITEM, PLU, BARCODE, HARGA & STOK
+    with tab_edit:
+        if st.session_state.katalog:
+            daftar_edit = {
+                item["plu"] + " | " + item["nama"] + " (" + item["varian"] + ")": idx
+                for idx, item in enumerate(st.session_state.katalog)
+            }
+            pilih_edit_label = st.selectbox("Pilih Item untuk Diedit", options=list(daftar_edit.keys()))
+            idx_edit = daftar_edit[pilih_edit_label]
+            data_lama = st.session_state.katalog[idx_edit]
+
+            with st.form("form_edit_item"):
+                edit_plu = st.text_input("Edit PLU", value=data_lama["plu"]).strip().upper()
+                edit_barcode = st.text_input("Edit Barcode", value=data_lama["barcode"]).strip()
+                edit_nama = st.text_input("Edit Nama Barang", value=data_lama["nama"]).strip()
+                edit_varian = st.text_input("Edit Varian", value=data_lama["varian"]).strip()
+                edit_harga = st.number_input("Edit Harga (Rp)", min_value=100, step=500, value=int(data_lama["harga"]))
+                edit_stok = st.number_input("Update Jumlah Stok", min_value=0, step=1, value=int(data_lama["stok"]))
+
+                if st.form_submit_button("Simpan Perubahan", type="primary", use_container_width=True):
+                    st.session_state.katalog[idx_edit] = {
+                        "plu": edit_plu,
+                        "barcode": edit_barcode if edit_barcode else "-",
+                        "nama": edit_nama,
+                        "varian": edit_varian,
+                        "harga": edit_harga,
+                        "stok": edit_stok,
+                    }
+                    st.success("Data " + edit_plu + " berhasil diperbarui!")
+                    st.rerun()
+        else:
+            st.info("Katalog kosong.")
+
+    # TAB 3: HAPUS ITEM DARI KATALOG
+    with tab_hapus:
+        if st.session_state.katalog:
+            daftar_hapus = {
+                item["plu"] + " - " + item["nama"] + " (" + item["varian"] + ")": idx
+                for idx, item in enumerate(st.session_state.katalog)
+            }
+            pilih_hapus_label = st.selectbox("Pilih Item yang Dihapus", options=list(daftar_hapus.keys()))
+            idx_hapus = daftar_hapus[pilih_hapus_label]
+
+            if st.button("Hapus Permanen Item Ini", type="primary", use_container_width=True):
+                item_terhapus = st.session_state.katalog.pop(idx_hapus)
+                st.warning("Item " + item_terhapus["plu"] + " telah dihapus.")
+                st.rerun()
+        else:
+            st.info("Tidak ada item untuk dihapus.")
 
 # --- LAYAR UTAMA KASIR ---
-col_kiri, col_kanan = st.columns([1, 1.3])
+col_kiri, col_kanan = st.columns([1.1, 1.3])
 
-# --- BAGIAN KIRI: PENCARIAN & PILIH VARIAN ---
+# --- BAGIAN KIRI: SCANNER BARCODE & PENCARIAN DUA ARAH ---
 with col_kiri:
-    st.subheader("Cari & Tambah Barang")
+    st.subheader("Scan Barcode / Cari PLU & Barang")
 
-    opsi_produk = {item["kode"] + " - " + item["nama"]: item for item in st.session_state.katalog}
+    # 1. Fitur Kamera Scan Barcode
+    with st.expander("Buka Kamera Scan Barcode", expanded=False):
+        gambar_kamera = st.camera_input("Arahkan barcode kemasan ke kamera")
+        if gambar_kamera is not None:
+            if PYZBAR_TERSEDIA:
+                file_bytes = np.asarray(bytearray(gambar_kamera.read()), dtype=np.uint8)
+                img_cv = cv2.imdecode(file_bytes, cv2.IMREAD_COLOR)
+                hasil_kode = decode_barcode(img_cv)
+                if hasil_kode:
+                    kode_terbaca = hasil_kode[0].data.decode("utf-8")
+                    st.session_state.hasil_scan = kode_terbaca
+                    st.success("Barcode Terbaca: " + kode_terbaca)
+                else:
+                    st.warning("Barcode tidak terbaca. Pastikan cahaya terang dan fokus.")
+            else:
+                st.info("Modul kamera belum aktif di server. Gunakan kolom input scan di bawah.")
 
-    pilihan_label = st.selectbox(
-        "Ketik Kode atau Nama Barang",
-        options=list(opsi_produk.keys()),
-        placeholder="Cari barang...",
-    )
+    # 2. Input Manual / Alat Scanner USB (Ketik Barcode, PLU, atau Nama)
+    kata_kunci = st.text_input(
+        "Scan Barcode / Ketik PLU / Nama Barang",
+        value=st.session_state.hasil_scan,
+        placeholder="Scan barcode atau ketik PLU / nama barang...",
+    ).strip().lower()
 
-    produk_terpilih = opsi_produk[pilihan_label]
-    daftar_varian = produk_terpilih["varian"]
-
-    opsi_varian = {
-        nama_var + " (Rp " + "{:,}".format(hrg) + ")": nama_var
-        for nama_var, hrg in daftar_varian.items()
-    }
-    label_varian = st.selectbox("Pilih Varian", options=list(opsi_varian.keys()))
-    varian_terpilih = opsi_varian[label_varian]
-    harga_satuan = daftar_varian[varian_terpilih]
-
-    st.info("Harga Satuan: **Rp " + "{:,}".format(harga_satuan) + "**")
-
-    qty = st.number_input("Jumlah (Qty)", min_value=1, step=1, value=1)
-
-    if st.button("Tambah ke Keranjang", type="primary", use_container_width=True):
-        sudah_ada = False
-        for item in st.session_state.keranjang:
-            if item["kode"] == produk_terpilih["kode"] and item["varian"] == varian_terpilih:
-                item["qty"] += qty
-                item["subtotal"] = item["qty"] * item["harga"]
-                sudah_ada = True
-                break
-
-        if not sudah_ada:
-            st.session_state.keranjang.append({
-                "kode": produk_terpilih["kode"],
-                "barang": produk_terpilih["nama"],
-                "varian": varian_terpilih,
-                "harga": harga_satuan,
-                "qty": qty,
-                "subtotal": harga_satuan * qty,
-            })
-        st.rerun()
-
-# --- BAGIAN KANAN: KERANJANG, ONGKIR & STRUK NOTA ---
-with col_kanan:
-    st.subheader("Keranjang & Pembayaran")
-
-    if st.session_state.keranjang:
-        st.dataframe(st.session_state.keranjang, use_container_width=True, hide_index=True)
-
-        subtotal_barang = sum(row["subtotal"] for row in st.session_state.keranjang)
-        ongkir = st.number_input("Ongkos Kirim / Ongkir (Rp)", min_value=0, step=1_000, value=0)
-        total_akhir = subtotal_barang + ongkir
-
-        st.write("Subtotal Barang: **Rp " + "{:,}".format(subtotal_barang) + "**")
-        st.write("Ongkir: **Rp " + "{:,}".format(ongkir) + "**")
-        st.markdown("### Total Tagihan: Rp " + "{:,}".format(total_akhir))
-
-        bayar = st.number_input("Uang Tunai / Transfer (Rp)", min_value=0, step=1_000, value=total_akhir)
-        kembali = bayar - total_akhir
-
-        if kembali >= 0:
-            st.success("Kembalian: Rp " + "{:,}".format(kembali))
-        else:
-            st.warning("Uang kurang: Rp " + "{:,}".format(abs(kembali)))
-
-        col_b1, col_b2 = st.columns(2)
-        with col_b1:
-            if st.button("Kosongkan Keranjang", use_container_width=True):
-                st.session_state.keranjang = []
-                st.rerun()
-        with col_b2:
-            tampilkan_nota = st.button("Buat & Cetak Nota", type="primary", use_container_width=True)
-
-        if tampilkan_nota:
-            waktu_transaksi = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
-
-            baris_item_html = ""
-            for row in st.session_state.keranjang:
-                baris_item_html += (
-                    "<tr>"
-                    "<td style='padding: 4px 0;'>" + row["barang"] + " (" + row["varian"] + ")<br>"
-                    "<small>" + str(row["qty"]) + " x Rp " + "{:,}".format(row["harga"]) + "</small></td>"
-                    "<td style='text-align: right; vertical-align: bottom;'>Rp " + "{:,}".format(row["subtotal"]) + "</td>"
-                    "</tr>"
-                )
-
-            nota_html = (
-                "<div id='area-nota' style='background:#ffffff; color:#000000; padding:18px; "
-                "border:1px dashed #1565c0; border-radius:8px; font-family:monospace; max-width:340px; margin:auto;'>"
-                "<div style='text-align:center; border-bottom:1px dashed #000; padding-bottom:8px; margin-bottom:10px;'>"
-                "<h3 style='margin:0; font-size:18px;'>NR MART</h3>"
-                "<small>Tanggal: " + waktu_transaksi + "</small>"
-                "</div>"
-                "<table style='width:100%; font-size:13px; border-collapse:collapse;'>"
-                + baris_item_html +
-                "</table>"
-                "<div style='border-top:1px dashed #000; margin-top:10px; padding-top:8px; font-size:13px;'>"
-                "<div style='display:flex; justify-content:space-between;'><span>Subtotal:</span><span>Rp " + "{:,}".format(subtotal_barang) + "</span></div>"
-                "<div style='display:flex; justify-content:space-between;'><span>Ongkir:</span><span>Rp " + "{:,}".format(ongkir) + "</span></div>"
-                "<div style='display:flex; justify-content:space-between; font-weight:bold; font-size:15px; margin-top:4px;'><span>TOTAL:</span><span>Rp " + "{:,}".format(total_akhir) + "</span></div>"
-                "<div style='display:flex; justify-content:space-between; margin-top:4px;'><span>Bayar:</span><span>Rp " + "{:,}".format(bayar) + "</span></div>"
-                "<div style='display:flex; justify-content:space-between;'><span>Kembali:</span><span>Rp " + "{:,}".format(max(kembali, 0)) + "</span></div>"
-                "</div>"
-                "<div style='text-align:center; border-top:1px dashed #000; margin-top:12px; padding-top:8px; font-size:12px;'>"
-                "Terima kasih telah berbelanja!<br>"
-                "<strong>Info & Pemesanan WA: 085704616998</strong>"
-                "</div>"
-                "<button onclick='window.print()' style='margin-top:14px; width:100%; padding:10px; "
-                "background:#1565c0; color:#fff; border:none; border-radius:5px; font-weight:bold; cursor:pointer;'>"
-                "Print Nota Sekarang"
-                "</button>"
-                "</div>"
-            )
-
-            components.html(nota_html, height=480, scrolling=True)
+    # Menyaring katalog berdasarkan Barcode, PLU, Nama, atau Varian
+    if kata_kunci:
+        katalog_tersaring = [
+            item for item in st.session_state.katalog
+            if kata_kunci in item["barcode"].lower()
+            or kata_kunci in item["plu"].lower()
+            or kata_kunci in item["nama"].lower()
+            or kata_kunci in item["varian"].lower()
+        ]
     else:
-        st.info("Belum ada barang yang dipilih.")
+        katalog_tersaring = st.session_state.katalog
+
+    if katalog_tersaring:
+        opsi_produk = {
+            item["plu"] + " | " + item["nama"] + " - " + item["varian"] + " (Stok: " + str(item["stok"]) + ")": item
+            for item in katalog_tersaring
+        }
+        pilihan_label = st.selectbox("Hasil Pencarian Barang", options=list(opsi_produk.keys()))
+        produk_terpilih = opsi_produk[pilihan_label]
+
+        # Tampilan Informasi Lengkap Dua Arah (Barcode <-> PLU & Nama Barang)
+        st.info(
+            "**Detail Item Terdeteksi:**\n\n"
+            "- **PLU:** " + produk_terpilih["plu"] + "\n"
+            "- **Barcode:** " + produk_terpilih["barcode"] + "\n"
+            "- **Nama & Varian:** " + produk_terpilih["nama"] + " (" + produk_terpilih["varian"] + ")\n"
+            "- **Harga Satuan:** Rp " + format_rp(produk_terpilih["harga"]) + "\n"
+            "- **Sisa Stok:** " + str(produk_terpilih["stok"]) + " pcs"
+        )
+
+        # Visualisasi Garis Barcode Otomatis dari Data Barang
+        st.markdown(
+            "<div style='background:#fff; padding:8px; border-radius:6px; text-align:center; border:1px solid #90caf9; margin-bottom:10px;'>"
+            "<div style='font-family:monospace; letter-spacing:3px; font-size:18px; font-weight:bold;'>|||| || ||| |||| |||</div>"
