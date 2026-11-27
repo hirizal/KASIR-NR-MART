@@ -187,7 +187,6 @@ col_kiri, col_kanan = st.columns([1.1, 1.3])
 with col_kiri:
     st.subheader("Scan Barcode / Cari PLU & Barang")
 
-    # 1. Fitur Kamera Scan Barcode
     with st.expander("Buka Kamera Scan Barcode", expanded=False):
         gambar_kamera = st.camera_input("Arahkan barcode kemasan ke kamera")
         if gambar_kamera is not None:
@@ -204,14 +203,12 @@ with col_kiri:
             else:
                 st.info("Modul kamera belum aktif di server. Gunakan kolom input scan di bawah.")
 
-    # 2. Input Manual / Alat Scanner USB (Ketik Barcode, PLU, atau Nama)
     kata_kunci = st.text_input(
         "Scan Barcode / Ketik PLU / Nama Barang",
         value=st.session_state.hasil_scan,
         placeholder="Scan barcode atau ketik PLU / nama barang...",
     ).strip().lower()
 
-    # Menyaring katalog berdasarkan Barcode, PLU, Nama, atau Varian
     if kata_kunci:
         katalog_tersaring = [
             item for item in st.session_state.katalog
@@ -231,7 +228,6 @@ with col_kiri:
         pilihan_label = st.selectbox("Hasil Pencarian Barang", options=list(opsi_produk.keys()))
         produk_terpilih = opsi_produk[pilihan_label]
 
-        # Tampilan Informasi Lengkap Dua Arah (Barcode <-> PLU & Nama Barang)
         st.info(
             "**Detail Item Terdeteksi:**\n\n"
             "- **PLU:** " + produk_terpilih["plu"] + "\n"
@@ -241,7 +237,14 @@ with col_kiri:
             "- **Sisa Stok:** " + str(produk_terpilih["stok"]) + " pcs"
         )
 
-        # Visualisasi Garis Barcode Otomatis dari Data Barang
         st.markdown(
             "<div style='background:#fff; padding:8px; border-radius:6px; text-align:center; border:1px solid #90caf9; margin-bottom:10px;'>"
             "<div style='font-family:monospace; letter-spacing:3px; font-size:18px; font-weight:bold;'>|||| || ||| |||| |||</div>"
+            "Barcode: <b>" + produk_terpilih["barcode"] + "</b> | PLU: <b>" + produk_terpilih["plu"] + "</b>"
+            "</div>",
+            unsafe_allow_html=True,
+        )
+
+        maks_qty = max(int(produk_terpilih["stok"]), 1)
+        qty = st.number_input("Jumlah Beli (Qty)", min_value=1, max_value=maks_qty, step=1, value=1)
+
