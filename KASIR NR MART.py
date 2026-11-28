@@ -231,4 +231,7 @@ elif menu == "Daftar Barang Masuk":
             nama_baru = c2.text_input("Nama Barang", placeholder="Sabun Mandi")
             harga_baru = c3.number_input("Harga (Rp)", min_value=0, step=500)
             with c4:
-                st.markdown("<div style='height: 1.75
+             with c4:
+                st.write("")
+                st.write("")
+                simpan_barang = st.form_submit_button("Simpan", use_container_width=True)
