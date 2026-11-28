@@ -1,4 +1,7 @@
 from datetime import datetime
+import hashlib
+import json
+import os
 import textwrap
 import pandas as pd
 import streamlit as st
@@ -11,6 +14,66 @@ st.set_page_config(
 
 ALAMAT_NOTA_TETAP = "JALAN JUANDA TIMUR, DESA BETRO KECAMATAN KEMLAGI KABUPATEN MOJOKERTO"
 TELP_NOTA_TETAP = "085704616998"
+DATA_FILE = "toko_data.json"
+
+
+def hash_sandi(sandi: str) -> str:
+    return hashlib.sha256(sandi.encode("utf-8")).hexdigest()
+
+
+def data_awal_akun(nama_toko: str = "NR MART") -> dict:
+    return {
+        "nama_toko": nama_toko,
+        "katalog": {
+            "PLU001": {"nama": "Beras Ramos 5kg", "harga": 72000, "warehouse": 30, "display": 10},
+            "PLU002": {"nama": "Minyak Goreng 2L", "harga": 36000, "warehouse": 40, "display": 12},
+            "PLU003": {"nama": "Gula Pasir 1kg", "harga": 17000, "warehouse": 50, "display": 15},
+            "PLU004": {"nama": "Telur Ayam 1kg", "harga": 28000, "warehouse": 25, "display": 8},
+            "PLU005": {"nama": "Kopi Instan Sachet", "harga": 10000, "warehouse": 60, "display": 20},
+        },
+        "order_list": [],
+        "no_pesanan": 1,
+        "riwayat_transaksi": [],
+        "daftar_pelanggan": [
+            {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-"},
+            {"ID": "PLG02", "Nama": "Budi Santoso", "No. HP": "081234567890"},
+        ],
+    }
+
+
+def muat_database() -> dict:
+    default_db = {
+        "users": {
+            "nrmart": {
+                "password_hash": hash_sandi("1234"),
+                "nama_toko": "NR MART",
+            }
+        },
+        "accounts": {
+            "nrmart": data_awal_akun("NR MART"),
+        },
+    }
+    if not os.path.exists(DATA_FILE):
+        return default_db
+    try:
+        with open(DATA_FILE, "r", encoding="utf-8") as f:
+            loaded = json.load(f)
+        if not isinstance(loaded, dict):
+            return default_db
+        loaded.setdefault("users", default_db["users"])
+        loaded.setdefault("accounts", default_db["accounts"])
+        for uname, uinfo in loaded["users"].items():
+            if uname not in loaded["accounts"]:
+                loaded["accounts"][uname] = data_awal_akun(uinfo.get("nama_toko", uname.upper()))
+        return loaded
+    except Exception:
+        return default_db
+
+
+def simpan_database(db: dict) -> None:
+    with open(DATA_FILE, "w", encoding="utf-8") as f:
+        json.dump(db, f, indent=2, ensure_ascii=False)
+
 
 # --- GAYA TAMPILAN SEIMBANG, HEMAT RUANG & RAPI ---
 st.markdown(
@@ -116,41 +179,16 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-# --- INISIALISASI STATE PALING ATAS ---
-if "nama_toko" not in st.session_state or not isinstance(st.session_state.nama_toko, str):
-    st.session_state.nama_toko = "NR MART"
+# --- INISIALISASI DATABASE & SESI ---
+if "db" not in st.session_state or not isinstance(st.session_state.db, dict):
+    st.session_state.db = muat_database()
+    simpan_database(st.session_state.db)
 
-if "katalog" not in st.session_state or not isinstance(st.session_state.katalog, dict):
-    st.session_state.katalog = {
-        "PLU001": {"nama": "Beras Ramos 5kg", "harga": 72000, "warehouse": 30, "display": 10},
-        "PLU002": {"nama": "Minyak Goreng 2L", "harga": 36000, "warehouse": 40, "display": 12},
-        "PLU003": {"nama": "Gula Pasir 1kg", "harga": 17000, "warehouse": 50, "display": 15},
-        "PLU004": {"nama": "Telur Ayam 1kg", "harga": 28000, "warehouse": 25, "display": 8},
-        "PLU005": {"nama": "Kopi Instan Sachet", "harga": 10000, "warehouse": 60, "display": 20},
-    }
-else:
-    for _kode, _info in st.session_state.katalog.items():
-        if isinstance(_info, dict):
-            _info.setdefault("warehouse", 0)
-            _info.setdefault("display", 0)
-
-if "order_list" not in st.session_state or not isinstance(st.session_state.order_list, list):
-    st.session_state.order_list = []
+if "logged_in_user" not in st.session_state:
+    st.session_state.logged_in_user = None
 
 if "order_editor_version" not in st.session_state or not isinstance(st.session_state.order_editor_version, int):
     st.session_state.order_editor_version = 0
-
-if "no_pesanan" not in st.session_state or not isinstance(st.session_state.no_pesanan, int):
-    st.session_state.no_pesanan = 1
-
-if "riwayat_transaksi" not in st.session_state or not isinstance(st.session_state.riwayat_transaksi, list):
-    st.session_state.riwayat_transaksi = []
-
-if "daftar_pelanggan" not in st.session_state or not isinstance(st.session_state.daftar_pelanggan, list):
-    st.session_state.daftar_pelanggan = [
-        {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-"},
-        {"ID": "PLG02", "Nama": "Budi Santoso", "No. HP": "081234567890"},
-    ]
 
 if "nota_terakhir" not in st.session_state:
     st.session_state.nota_terakhir = None
@@ -206,18 +244,108 @@ def buat_teks_nota(nota: dict, nama_toko: str) -> str:
     return "\n".join(lines)
 
 
-# --- SIDEBAR: IDENTITAS TOKO & MENU ---
+# ==========================================
+# HALAMAN LOGIN / DAFTAR AKUN (KOMPUTER & HP)
+# ==========================================
+if st.session_state.logged_in_user is None:
+    st.markdown(
+        """
+        <div class="header-card" style="margin-bottom: 0.8rem;">
+            <span style="font-size: 1.05rem;">🔐</span>
+            <div>
+                <p class="header-title">LOGIN APLIKASI KASIR POS</p>
+                <p class="header-sub">Akses sama di Komputer, Laptop &amp; HP menggunakan Username yang sama</p>
+            </div>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    tab_login, tab_daftar = st.tabs(["🔑 Masuk (Username & Sandi)", "➕ Daftar Akun Toko Baru"])
+
+    with tab_login:
+        with st.form("form_login_kasir"):
+            u_login = st.text_input("Username", placeholder="Contoh: nrmart").strip().lower()
+            p_login = st.text_input("Kata Sandi / PIN", type="password", placeholder="Masukkan sandi")
+            btn_login = st.form_submit_button("Masuk Aplikasi", use_container_width=True, type="primary")
+
+            if btn_login:
+                users = st.session_state.db.get("users", {})
+                if u_login in users and users[u_login].get("password_hash") == hash_sandi(p_login):
+                    if u_login not in st.session_state.db["accounts"]:
+                        st.session_state.db["accounts"][u_login] = data_awal_akun(
+                            users[u_login].get("nama_toko", u_login.upper())
+                        )
+                        simpan_database(st.session_state.db)
+                    st.session_state.logged_in_user = u_login
+                    st.session_state.nota_terakhir = None
+                    st.rerun()
+                else:
+                    st.error("Username atau kata sandi salah.")
+
+        st.caption("Akun uji coba bawaan: Username **`nrmart`** | Sandi **`1234`**")
+
+    with tab_daftar:
+        with st.form("form_daftar_akun"):
+            u_baru = st.text_input("Buat Username Baru", placeholder="Contoh: toko_jaya").strip().lower()
+            toko_baru = st.text_input("Nama Toko", placeholder="Contoh: TOKO JAYA").strip()
+            p_baru = st.text_input("Buat Kata Sandi / PIN", type="password", placeholder="Minimal 3 karakter")
+            btn_daftar = st.form_submit_button("Daftar & Masuk", use_container_width=True, type="primary")
+
+            if btn_daftar:
+                users = st.session_state.db.get("users", {})
+                if not u_baru or len(p_baru) < 3:
+                    st.error("Username wajib diisi dan sandi minimal 3 karakter.")
+                elif u_baru in users:
+                    st.error("Username sudah digunakan. Silakan pilih username lain.")
+                else:
+                    nama_t = toko_baru or u_baru.upper()
+                    st.session_state.db["users"][u_baru] = {
+                        "password_hash": hash_sandi(p_baru),
+                        "nama_toko": nama_t,
+                    }
+                    st.session_state.db["accounts"][u_baru] = data_awal_akun(nama_t)
+                    simpan_database(st.session_state.db)
+                    st.session_state.logged_in_user = u_baru
+                    st.session_state.nota_terakhir = None
+                    st.rerun()
+
+    st.stop()
+
+
+# ==========================================
+# DATA AKTIF BERDASARKAN USERNAME LOGIN
+# ==========================================
+active_user = st.session_state.logged_in_user
+akun = st.session_state.db["accounts"].setdefault(active_user, data_awal_akun(active_user.upper()))
+akun.setdefault("nama_toko", active_user.upper())
+akun.setdefault("katalog", {})
+akun.setdefault("order_list", [])
+akun.setdefault("no_pesanan", 1)
+akun.setdefault("riwayat_transaksi", [])
+akun.setdefault("daftar_pelanggan", [])
+
+for _kode, _info in akun["katalog"].items():
+    if isinstance(_info, dict):
+        _info.setdefault("warehouse", 0)
+        _info.setdefault("display", 0)
+
+# --- SIDEBAR: AKUN, NAMA TOKO & MENU ---
 st.sidebar.markdown("### 🏪 MENU APLIKASI")
+st.sidebar.caption(f"Akun: **`{active_user}`**")
 
 nama_toko_input = st.sidebar.text_input(
     "Nama Toko",
-    value=st.session_state.nama_toko,
+    value=akun["nama_toko"],
     max_chars=38,
 )
-if nama_toko_input.strip():
-    st.session_state.nama_toko = nama_toko_input.strip()
+if nama_toko_input.strip() and nama_toko_input.strip() != akun["nama_toko"]:
+    akun["nama_toko"] = nama_toko_input.strip()
+    if active_user in st.session_state.db["users"]:
+        st.session_state.db["users"][active_user]["nama_toko"] = akun["nama_toko"]
+    simpan_database(st.session_state.db)
 
-nama_toko_aktif = st.session_state.nama_toko or "TOKO KASIR"
+nama_toko_aktif = akun["nama_toko"] or active_user.upper()
 
 menu = st.sidebar.radio(
     "Pilih Halaman",
@@ -231,19 +359,23 @@ menu = st.sidebar.radio(
     label_visibility="collapsed",
 )
 
-total_display_all = sum(int(v.get("display", 0)) for v in st.session_state.katalog.values())
-total_wh_all = sum(int(v.get("warehouse", 0)) for v in st.session_state.katalog.values())
+total_display_all = sum(int(v.get("display", 0)) for v in akun["katalog"].values())
+total_wh_all = sum(int(v.get("warehouse", 0)) for v in akun["katalog"].values())
 st.sidebar.divider()
 st.sidebar.caption(f"Display: **{total_display_all}** | WH: **{total_wh_all}**")
+
+if st.sidebar.button("🚪 Keluar (Logout)", use_container_width=True):
+    st.session_state.logged_in_user = None
+    st.session_state.nota_terakhir = None
+    st.rerun()
 
 # ==========================================
 # 1. HALAMAN KASIR UTAMA
 # ==========================================
 if menu == "Kasir Utama":
     waktu_sekarang = datetime.now().strftime("%d-%m-%Y %H:%M")
-    kode_pesanan = f"INV-{st.session_state.no_pesanan:04d}"
+    kode_pesanan = f"INV-{int(akun['no_pesanan']):04d}"
 
-    # Header Toko + No. INV + Tanggal + Pelanggan
     h1, h2, h3, h4 = st.columns([2.7, 1.7, 2.2, 3.4], vertical_alignment="center")
     with h1:
         st.markdown(
@@ -252,7 +384,7 @@ if menu == "Kasir Utama":
                 <span style="font-size: 0.95rem;">🛒</span>
                 <div style="min-width: 0;">
                     <p class="header-title">{nama_toko_aktif}</p>
-                    <p class="header-sub">Kasir &amp; Stok</p>
+                    <p class="header-sub">User: {active_user}</p>
                 </div>
             </div>
             """,
@@ -280,8 +412,8 @@ if menu == "Kasir Utama":
         )
     with h4:
         st.markdown('<div class="top-meta-label">Pelanggan</div>', unsafe_allow_html=True)
-        if st.session_state.daftar_pelanggan:
-            opsi_pelanggan = [f"{p['ID']} - {p['Nama']}" for p in st.session_state.daftar_pelanggan]
+        if akun["daftar_pelanggan"]:
+            opsi_pelanggan = [f"{p['ID']} - {p['Nama']}" for p in akun["daftar_pelanggan"]]
         else:
             opsi_pelanggan = ["UMUM - Pelanggan Umum"]
         pelanggan_terpilih = st.selectbox(
@@ -290,7 +422,6 @@ if menu == "Kasir Utama":
             label_visibility="collapsed",
         )
 
-    # Notifikasi Sukses Pembayaran + Bukti Nota & Tombol Cetak
     if st.session_state.nota_terakhir is not None:
         nota = st.session_state.nota_terakhir
         st.success(
@@ -318,14 +449,13 @@ if menu == "Kasir Utama":
 
     st.divider()
 
-    # Bagian 1: Input Barang ke Daftar Order
     st.markdown('<div class="section-caption">1. Input Barang (Batas Stok Display)</div>', unsafe_allow_html=True)
-    if st.session_state.katalog:
-        plu_keys = list(st.session_state.katalog.keys())
-        nama_to_plu = {v["nama"]: k for k, v in st.session_state.katalog.items()}
+    if akun["katalog"]:
+        plu_keys = list(akun["katalog"].keys())
+        nama_to_plu = {v["nama"]: k for k, v in akun["katalog"].items()}
         nama_list = list(nama_to_plu.keys())
 
-        if st.session_state.get("selected_plu") not in st.session_state.katalog:
+        if st.session_state.get("selected_plu") not in akun["katalog"]:
             st.session_state.selected_plu = plu_keys[0]
 
         def on_nama_change():
@@ -335,13 +465,13 @@ if menu == "Kasir Utama":
             st.session_state.selected_plu = st.session_state.sb_plu
 
         plu_aktif = st.session_state.selected_plu
-        info_aktif = st.session_state.katalog[plu_aktif]
+        info_aktif = akun["katalog"][plu_aktif]
         default_nama = info_aktif["nama"]
         default_harga = int(info_aktif["harga"])
         stok_display_tersedia = int(info_aktif.get("display", 0))
 
         qty_di_order = sum(
-            it["QTY"] for it in st.session_state.order_list if it["Kode PLU"] == plu_aktif
+            it["QTY"] for it in akun["order_list"] if it["Kode PLU"] == plu_aktif
         )
         sisa_bisa_ditambah = max(0, stok_display_tersedia - qty_di_order)
         status_brg = status_stok_display(sisa_bisa_ditambah)
@@ -386,7 +516,7 @@ if menu == "Kasir Utama":
                 disabled=(sisa_bisa_ditambah <= 0),
             ):
                 ditemukan = False
-                for item in st.session_state.order_list:
+                for item in akun["order_list"]:
                     if item["Kode PLU"] == plu_aktif:
                         item["QTY"] += int(qty_input)
                         item["Harga"] = int(harga_input)
@@ -395,7 +525,7 @@ if menu == "Kasir Utama":
                         break
 
                 if not ditemukan:
-                    st.session_state.order_list.append(
+                    akun["order_list"].append(
                         {
                             "Kode PLU": plu_aktif,
                             "Nama Barang": default_nama,
@@ -404,6 +534,7 @@ if menu == "Kasir Utama":
                             "Subtotal": int(qty_input) * int(harga_input),
                         }
                     )
+                simpan_database(st.session_state.db)
                 st.session_state.order_editor_version += 1
                 st.rerun()
     else:
@@ -411,12 +542,11 @@ if menu == "Kasir Utama":
 
     st.divider()
 
-    # Bagian 2 & 3: Kiri = Tabel Order Bisa Diedit Langsung | Kanan = Pembayaran
     kol_tabel, kol_bayar = st.columns([6.3, 3.7])
 
     with kol_tabel:
         st.markdown('<div class="section-caption">2. Daftar Order (Edit QTY / Harga di Tabel)</div>', unsafe_allow_html=True)
-        if st.session_state.order_list:
+        if akun["order_list"]:
             df_tampil = pd.DataFrame(
                 [
                     {
@@ -427,7 +557,7 @@ if menu == "Kasir Utama":
                         "Harga": int(it["Harga"]),
                         "Subtotal": int(it["QTY"]) * int(it["Harga"]),
                     }
-                    for idx, it in enumerate(st.session_state.order_list)
+                    for idx, it in enumerate(akun["order_list"])
                 ]
             )
 
@@ -446,7 +576,7 @@ if menu == "Kasir Utama":
                     "Harga": st.column_config.NumberColumn("Harga", min_value=0, step=500, width="small"),
                     "Subtotal": st.column_config.NumberColumn("Subtotal", width="small"),
                 },
-                key=f"editor_order_{st.session_state.order_editor_version}",
+                key=f"editor_order_{active_user}_{st.session_state.order_editor_version}",
             )
 
             order_baru = []
@@ -457,10 +587,10 @@ if menu == "Kasir Utama":
                     ada_perubahan = True
                     continue
 
-                item_lama = st.session_state.order_list[idx_row] if idx_row < len(st.session_state.order_list) else None
+                item_lama = akun["order_list"][idx_row] if idx_row < len(akun["order_list"]) else None
                 nama_brg = str(row.get("Nama Barang") or (item_lama["Nama Barang"] if item_lama else kode_plu))
 
-                stok_max = int(st.session_state.katalog.get(kode_plu, {}).get("display", 999999))
+                stok_max = int(akun["katalog"].get(kode_plu, {}).get("display", 999999))
                 qty_lama = int(item_lama["QTY"]) if item_lama else 1
                 harga_lama = int(item_lama["Harga"]) if item_lama else int(row.get("Harga") or 0)
                 harga_satuan_lama = (harga_lama / qty_lama) if qty_lama > 0 else float(row.get("Harga") or 0)
@@ -499,17 +629,18 @@ if menu == "Kasir Utama":
                     }
                 )
 
-            if len(order_baru) != len(st.session_state.order_list):
+            if len(order_baru) != len(akun["order_list"]):
                 ada_perubahan = True
 
             if ada_perubahan:
-                st.session_state.order_list = order_baru
+                akun["order_list"] = order_baru
+                simpan_database(st.session_state.db)
                 st.session_state.order_editor_version += 1
                 st.rerun()
         else:
             st.info("Belum ada item di daftar order. Pilih barang di atas lalu klik **+ Tambah**.")
 
-    total_belanja = sum(item["Subtotal"] for item in st.session_state.order_list)
+    total_belanja = sum(item["Subtotal"] for item in akun["order_list"])
 
     with kol_bayar:
         st.markdown('<div class="section-caption">3. Pembayaran</div>', unsafe_allow_html=True)
@@ -521,32 +652,33 @@ if menu == "Kasir Utama":
         b1, b2 = st.columns(2)
         with b1:
             if st.button("Reset Order", use_container_width=True):
-                st.session_state.order_list = []
+                akun["order_list"] = []
+                simpan_database(st.session_state.db)
                 st.session_state.order_editor_version += 1
                 st.rerun()
         with b2:
             if st.button("Bayar & Simpan", use_container_width=True, type="primary"):
-                if not st.session_state.order_list:
+                if not akun["order_list"]:
                     st.warning("Daftar order masih kosong.")
                 elif uang_tunai < total_belanja:
                     st.error("Uang tunai kurang dari total belanja.")
                 else:
                     stok_cukup = True
-                    for it in st.session_state.order_list:
-                        brg = st.session_state.katalog.get(it["Kode PLU"])
+                    for it in akun["order_list"]:
+                        brg = akun["katalog"].get(it["Kode PLU"])
                         if not brg or int(brg.get("display", 0)) < int(it["QTY"]):
                             st.error(f"Stok display '{it['Nama Barang']}' tidak mencukupi.")
                             stok_cukup = False
                             break
 
                     if stok_cukup:
-                        for it in st.session_state.order_list:
-                            st.session_state.katalog[it["Kode PLU"]]["display"] -= int(it["QTY"])
+                        for it in akun["order_list"]:
+                            akun["katalog"][it["Kode PLU"]]["display"] -= int(it["QTY"])
 
                         waktu_simpan = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
-                        items_copy = [dict(x) for x in st.session_state.order_list]
+                        items_copy = [dict(x) for x in akun["order_list"]]
 
-                        st.session_state.riwayat_transaksi.append(
+                        akun["riwayat_transaksi"].append(
                             {
                                 "No. Pesanan": kode_pesanan,
                                 "Tanggal & Waktu": waktu_simpan,
@@ -566,8 +698,9 @@ if menu == "Kasir Utama":
                             "tunai": uang_tunai,
                             "kembali": uang_kembali,
                         }
-                        st.session_state.no_pesanan += 1
-                        st.session_state.order_list = []
+                        akun["no_pesanan"] = int(akun["no_pesanan"]) + 1
+                        akun["order_list"] = []
+                        simpan_database(st.session_state.db)
                         st.session_state.order_editor_version += 1
                         st.rerun()
 
@@ -578,9 +711,9 @@ elif menu == "Stok Penyimpanan":
     st.markdown(f"#### 📦 Stok Penyimpanan — {nama_toko_aktif}")
     st.caption("Stok **Display** dipakai untuk penjualan di kasir; stok **Warehouse** adalah stok gudang utama.")
 
-    if st.session_state.katalog:
+    if akun["katalog"]:
         rows_stok = []
-        for kode, info in st.session_state.katalog.items():
+        for kode, info in akun["katalog"].items():
             wh = int(info.get("warehouse", 0))
             disp = int(info.get("display", 0))
             rows_stok.append(
@@ -596,17 +729,17 @@ elif menu == "Stok Penyimpanan":
         st.dataframe(pd.DataFrame(rows_stok), use_container_width=True, hide_index=True, height=180)
 
         st.divider()
-        plu_list = list(st.session_state.katalog.keys())
+        plu_list = list(akun["katalog"].keys())
         plu_pilih = st.selectbox(
             "Pilih Barang",
             options=plu_list,
             format_func=lambda k: (
-                f"{k} - {st.session_state.katalog[k]['nama']} "
-                f"[WH: {st.session_state.katalog[k]['warehouse']} | "
-                f"Display: {st.session_state.katalog[k]['display']}]"
+                f"{k} - {akun['katalog'][k]['nama']} "
+                f"[WH: {akun['katalog'][k]['warehouse']} | "
+                f"Display: {akun['katalog'][k]['display']}]"
             ),
         )
-        info_pilih = st.session_state.katalog[plu_pilih]
+        info_pilih = akun["katalog"][plu_pilih]
 
         tab_isi, tab_pindah, tab_hapus_stok = st.tabs(
             ["➕ Tambah Stok", "🔄 Pindah Warehouse ↔ Display", "🗑️ Hapus Barang"]
@@ -622,6 +755,7 @@ elif menu == "Stok Penyimpanan":
                 if st.button("Simpan Stok", use_container_width=True, type="primary"):
                     info_pilih["warehouse"] = int(info_pilih.get("warehouse", 0)) + int(tambah_wh)
                     info_pilih["display"] = int(info_pilih.get("display", 0)) + int(tambah_disp)
+                    simpan_database(st.session_state.db)
                     st.success(f"Stok '{info_pilih['nama']}' berhasil diperbarui.")
                     st.rerun()
 
@@ -644,6 +778,7 @@ elif menu == "Stok Penyimpanan":
                         else:
                             info_pilih["warehouse"] = wh_now - int(jml_pindah)
                             info_pilih["display"] = disp_now + int(jml_pindah)
+                            simpan_database(st.session_state.db)
                             st.success(f"Dipindahkan {jml_pindah} unit ke Display.")
                             st.rerun()
                     else:
@@ -652,13 +787,15 @@ elif menu == "Stok Penyimpanan":
                         else:
                             info_pilih["display"] = disp_now - int(jml_pindah)
                             info_pilih["warehouse"] = wh_now + int(jml_pindah)
+                            simpan_database(st.session_state.db)
                             st.success(f"Dipindahkan {jml_pindah} unit ke Warehouse.")
                             st.rerun()
 
         with tab_hapus_stok:
             st.caption("Menghapus barang akan menghilangkannya dari katalog maupun stok penyimpanan.")
             if st.button("🗑️ Hapus Barang Terpilih", use_container_width=True):
-                del st.session_state.katalog[plu_pilih]
+                del akun["katalog"][plu_pilih]
+                simpan_database(st.session_state.db)
                 st.success(f"Barang '{plu_pilih}' dihapus.")
                 st.rerun()
     else:
@@ -684,18 +821,19 @@ elif menu == "Daftar Barang Masuk":
                 kode_bersih = kode_baru.strip().upper()
                 nama_bersih = nama_baru.strip()
                 if kode_bersih and nama_bersih:
-                    st.session_state.katalog[kode_bersih] = {
+                    akun["katalog"][kode_bersih] = {
                         "nama": nama_bersih,
                         "harga": int(harga_baru),
                         "warehouse": int(wh_baru),
                         "display": int(disp_baru),
                     }
+                    simpan_database(st.session_state.db)
                     st.success(f"Barang '{nama_bersih}' ({kode_bersih}) berhasil disimpan.")
                     st.rerun()
                 else:
                     st.error("Kode PLU dan Nama Barang wajib diisi.")
 
-    if st.session_state.katalog:
+    if akun["katalog"]:
         df_katalog = pd.DataFrame(
             [
                 {
@@ -706,23 +844,23 @@ elif menu == "Daftar Barang Masuk":
                     "Display": v.get("display", 0),
                     "Status Display": status_stok_display(int(v.get("display", 0))),
                 }
-                for k, v in st.session_state.katalog.items()
+                for k, v in akun["katalog"].items()
             ]
         )
         st.dataframe(df_katalog, use_container_width=True, hide_index=True, height=175)
 
         st.markdown("##### Edit atau Hapus Barang")
-        plu_tersedia = list(st.session_state.katalog.keys())
+        plu_tersedia = list(akun["katalog"].keys())
         pilihan_plu = st.selectbox(
             "Pilih Barang",
             options=plu_tersedia,
             format_func=lambda k: (
-                f"{k} - {st.session_state.katalog[k]['nama']} "
-                f"(Rp {st.session_state.katalog[k]['harga']:,.0f})"
+                f"{k} - {akun['katalog'][k]['nama']} "
+                f"(Rp {akun['katalog'][k]['harga']:,.0f})"
             ),
         )
 
-        data_plu = st.session_state.katalog[pilihan_plu]
+        data_plu = akun["katalog"][pilihan_plu]
         e1, e2, e3, e4, e5 = st.columns([1.8, 2.6, 2.0, 1.8, 1.8])
         with e1:
             edit_kode = st.text_input("Kode PLU", value=pilihan_plu, key="edit_kode_input")
@@ -760,12 +898,12 @@ elif menu == "Daftar Barang Masuk":
                 nama_update = edit_nama.strip()
                 if not kode_update or not nama_update:
                     st.error("Kode PLU dan Nama Barang tidak boleh kosong.")
-                elif kode_update != pilihan_plu and kode_update in st.session_state.katalog:
+                elif kode_update != pilihan_plu and kode_update in akun["katalog"]:
                     st.error(f"Kode PLU '{kode_update}' sudah dipakai barang lain.")
                 else:
                     if kode_update != pilihan_plu:
-                        del st.session_state.katalog[pilihan_plu]
-                    st.session_state.katalog[kode_update] = {
+                        del akun["katalog"][pilihan_plu]
+                    akun["katalog"][kode_update] = {
                         "nama": nama_update,
                         "harga": int(edit_harga),
                         "warehouse": int(edit_wh),
@@ -773,15 +911,17 @@ elif menu == "Daftar Barang Masuk":
                     }
                     if st.session_state.get("selected_plu") == pilihan_plu:
                         st.session_state.selected_plu = kode_update
+                    simpan_database(st.session_state.db)
                     st.success(f"Barang '{kode_update}' berhasil diperbarui.")
                     st.rerun()
 
         with act_hapus:
             if st.button("🗑️ Hapus Barang", use_container_width=True):
-                del st.session_state.katalog[pilihan_plu]
+                del akun["katalog"][pilihan_plu]
                 if st.session_state.get("selected_plu") == pilihan_plu:
-                    sisa = list(st.session_state.katalog.keys())
+                    sisa = list(akun["katalog"].keys())
                     st.session_state.selected_plu = sisa[0] if sisa else None
+                simpan_database(st.session_state.db)
                 st.success(f"Barang '{pilihan_plu}' berhasil dihapus.")
                 st.rerun()
     else:
@@ -792,8 +932,8 @@ elif menu == "Daftar Barang Masuk":
 # ==========================================
 elif menu == "Riwayat Transaksi":
     st.markdown(f"#### 📜 Riwayat Transaksi — {nama_toko_aktif}")
-    if st.session_state.riwayat_transaksi:
-        df_riwayat = pd.DataFrame(st.session_state.riwayat_transaksi)
+    if akun["riwayat_transaksi"]:
+        df_riwayat = pd.DataFrame(akun["riwayat_transaksi"])
         st.dataframe(df_riwayat, use_container_width=True, hide_index=True, height=200)
         st.metric("Total Omzet Tercatat", f"Rp {df_riwayat['Total'].sum():,.0f}")
 
@@ -803,19 +943,21 @@ elif menu == "Riwayat Transaksi":
         with hr1:
             opsi_hapus_trx = [
                 f"#{idx + 1} - {r['No. Pesanan']} ({r['Tanggal & Waktu']}) - Rp {r['Total']:,.0f}"
-                for idx, r in enumerate(st.session_state.riwayat_transaksi)
+                for idx, r in enumerate(akun["riwayat_transaksi"])
             ]
             trx_terpilih = st.selectbox("Pilih Transaksi", opsi_hapus_trx, label_visibility="collapsed")
         with hr2:
             if st.button("🗑️ Hapus Transaksi Terpilih", use_container_width=True):
                 idx_hapus = opsi_hapus_trx.index(trx_terpilih)
-                st.session_state.riwayat_transaksi.pop(idx_hapus)
+                akun["riwayat_transaksi"].pop(idx_hapus)
+                simpan_database(st.session_state.db)
                 st.success("Transaksi terpilih berhasil dihapus.")
                 st.rerun()
         with hr3:
             if st.button("🧹 Hapus Semua Riwayat", use_container_width=True):
-                st.session_state.riwayat_transaksi = []
+                akun["riwayat_transaksi"] = []
                 st.session_state.nota_terakhir = None
+                simpan_database(st.session_state.db)
                 st.success("Seluruh riwayat transaksi telah dihapus.")
                 st.rerun()
     else:
@@ -837,19 +979,20 @@ elif menu == "Daftar Pelanggan":
             simpan_plg = st.form_submit_button("Tambah", use_container_width=True)
 
         if simpan_plg and id_plg.strip() and nama_plg.strip():
-            st.session_state.daftar_pelanggan.append(
+            akun["daftar_pelanggan"].append(
                 {
                     "ID": id_plg.strip().upper(),
                     "Nama": nama_plg.strip(),
                     "No. HP": hp_plg.strip() or "-",
                 }
             )
+            simpan_database(st.session_state.db)
             st.success("Pelanggan berhasil ditambahkan.")
             st.rerun()
 
-    if st.session_state.daftar_pelanggan:
+    if akun["daftar_pelanggan"]:
         st.dataframe(
-            pd.DataFrame(st.session_state.daftar_pelanggan),
+            pd.DataFrame(akun["daftar_pelanggan"]),
             use_container_width=True,
             hide_index=True,
             height=185,
@@ -860,13 +1003,14 @@ elif menu == "Daftar Pelanggan":
         with hp_c1:
             opsi_plg = [
                 f"{p['ID']} - {p['Nama']} ({p['No. HP']})"
-                for p in st.session_state.daftar_pelanggan
+                for p in akun["daftar_pelanggan"]
             ]
             plg_hapus = st.selectbox("Pilih Pelanggan", opsi_plg, label_visibility="collapsed")
         with hp_c2:
             if st.button("🗑️ Hapus Pelanggan", use_container_width=True):
                 idx_plg = opsi_plg.index(plg_hapus)
-                st.session_state.daftar_pelanggan.pop(idx_plg)
+                akun["daftar_pelanggan"].pop(idx_plg)
+                simpan_database(st.session_state.db)
                 st.success("Data pelanggan berhasil dihapus.")
                 st.rerun()
     else:
