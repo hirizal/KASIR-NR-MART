@@ -1,0 +1,18 @@
+import os
+import pandas as pd
+
+FILE_RIWAYAT = "riwayat_transaksi.csv"
+
+
+def simpan_ke_csv(data_transaksi: dict):
+    df_baru = pd.DataFrame([data_transaksi])
+    if os.path.exists(FILE_RIWAYAT):
+        df_baru.to_csv(FILE_RIWAYAT, mode="a", header=False, index=False)
+    else:
+        df_baru.to_csv(FILE_RIWAYAT, mode="w", header=True, index=False)
+
+
+def muat_riwayat_csv() -> list[dict]:
+    if os.path.exists(FILE_RIWAYAT):
+        return pd.read_csv(FILE_RIWAYAT).to_dict(orient="records")
+    return []
