@@ -5,7 +5,7 @@ import streamlit as st
 st.set_page_config(page_title="Aplikasi Kasir NR Mart", layout="wide")
 
 # --- INISIALISASI STATE ---
-if "katalog" not in st.session_state:
+if "katalog" not in st.session_state or not isinstance(st.session_state.katalog, dict):
     st.session_state.katalog = {
         "PLU001": {"nama": "Beras Ramos 5kg", "harga": 72000},
         "PLU002": {"nama": "Minyak Goreng 2L", "harga": 36000},
