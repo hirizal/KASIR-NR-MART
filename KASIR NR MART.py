@@ -1,4 +1,5 @@
 from datetime import datetime
+import textwrap
 import pandas as pd
 import streamlit as st
 
@@ -8,44 +9,47 @@ st.set_page_config(
     layout="wide",
 )
 
-# --- GAYA TAMPILAN RINGKAS PROPORSIONAL KERTAS A5 (PYTHON + STREAMLIT MURNI) ---
+ALAMAT_NOTA_TETAP = "JALAN JUANDA TIMUR, DESA BETRO KECAMATAN KEMLAGI KABUPATEN MOJOKERTO"
+TELP_NOTA_TETAP = "085704616998"
+
+# --- GAYA TAMPILAN SEIMBANG, HEMAT RUANG & RAPI ---
 st.markdown(
     """
     <style>
         .block-container {
-            max-width: 780px;
+            max-width: 820px;
             margin-left: auto;
             margin-right: auto;
-            padding-top: 2.25rem;
-            padding-bottom: 0.65rem;
-            padding-left: 0.9rem;
-            padding-right: 0.9rem;
+            padding-top: 2.75rem;
+            padding-bottom: 1.1rem;
+            padding-left: 1.0rem;
+            padding-right: 1.0rem;
             font-size: 0.78rem;
         }
         section[data-testid="stSidebar"] {
             width: 210px !important;
         }
         section[data-testid="stSidebar"] .block-container {
-            padding-top: 1rem;
-            padding-left: 0.7rem;
-            padding-right: 0.7rem;
+            padding-top: 1.1rem;
+            padding-left: 0.75rem;
+            padding-right: 0.75rem;
             font-size: 0.78rem;
         }
         .header-card {
             background: linear-gradient(90deg, #0f172a 0%, #1e293b 100%);
             color: #ffffff;
-            padding: 0.34rem 0.6rem;
+            padding: 0.36rem 0.65rem;
             border-radius: 7px;
             border: 1px solid #334155;
             display: flex;
             align-items: center;
-            gap: 0.4rem;
+            gap: 0.45rem;
         }
         .header-title {
             font-size: 0.86rem;
             font-weight: 700;
             margin: 0;
-            line-height: 1.1;
+            line-height: 1.15;
             white-space: nowrap;
             overflow: hidden;
             text-overflow: ellipsis;
@@ -54,20 +58,21 @@ st.markdown(
             font-size: 0.64rem;
             color: #cbd5e1;
             margin: 0;
-            line-height: 1.1;
+            line-height: 1.15;
         }
         .top-meta-box {
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
             border-radius: 6px;
-            padding: 0.25rem 0.48rem;
-            line-height: 1.18;
+            padding: 0.28rem 0.5rem;
+            line-height: 1.2;
         }
         .top-meta-label {
             font-size: 0.6rem;
             color: #64748b;
             font-weight: 700;
             text-transform: uppercase;
+            margin-bottom: 0.08rem;
         }
         .top-meta-val {
             font-size: 0.74rem;
@@ -78,33 +83,33 @@ st.markdown(
             font-size: 0.7rem;
             font-weight: 700;
             color: #334155;
-            margin-bottom: 0.2rem;
+            margin-bottom: 0.22rem;
             text-transform: uppercase;
             letter-spacing: 0.25px;
         }
         div[data-testid="stMetric"] {
             background-color: #f8fafc;
             border: 1px solid #e2e8f0;
-            padding: 0.2rem 0.45rem;
+            padding: 0.22rem 0.48rem;
             border-radius: 6px;
         }
         div[data-testid="stMetricLabel"] p {
-            font-size: 0.65rem;
+            font-size: 0.66rem;
         }
         div[data-testid="stMetricValue"] {
-            font-size: 0.9rem;
+            font-size: 0.92rem;
             font-weight: 700;
             color: #0f172a;
         }
         div[data-testid="stCodeBlock"] pre {
             font-size: 0.68rem !important;
             padding: 0.45rem 0.6rem !important;
-            max-height: 155px;
+            max-height: 165px;
             overflow-y: auto;
         }
         hr {
-            margin-top: 0.22rem;
-            margin-bottom: 0.32rem;
+            margin-top: 0.28rem;
+            margin-bottom: 0.38rem;
         }
     </style>
     """,
@@ -114,9 +119,6 @@ st.markdown(
 # --- INISIALISASI STATE PALING ATAS ---
 if "nama_toko" not in st.session_state or not isinstance(st.session_state.nama_toko, str):
     st.session_state.nama_toko = "NR MART"
-
-if "alamat_toko" not in st.session_state or not isinstance(st.session_state.alamat_toko, str):
-    st.session_state.alamat_toko = "Jl. Utama No. 1"
 
 if "katalog" not in st.session_state or not isinstance(st.session_state.katalog, dict):
     st.session_state.katalog = {
@@ -162,26 +164,27 @@ def status_stok_display(qty_display: int) -> str:
     return "TERSEDIA"
 
 
-def buat_teks_nota(nota: dict, nama_toko: str, alamat_toko: str) -> str:
-    toko_bersih = (nama_toko.strip() or "TOKO KASIR").upper()[:38]
-    alamat_bersih = (alamat_toko.strip() or "")[:38]
-    garis = "=" * 44
+def buat_teks_nota(nota: dict, nama_toko: str) -> str:
+    lebar = 44
+    toko_bersih = (nama_toko.strip() or "TOKO KASIR").upper()[:lebar]
+    garis = "=" * lebar
     lines = [
         garis,
-        toko_bersih.center(44),
+        toko_bersih.center(lebar),
     ]
-    if alamat_bersih:
-        lines.append(alamat_bersih.center(44))
+    for baris_alamat in textwrap.wrap(ALAMAT_NOTA_TETAP, width=lebar):
+        lines.append(baris_alamat.center(lebar))
     lines.extend(
         [
-            "BUKTI NOTA PEMBAYARAN".center(44),
+            f"Telp: {TELP_NOTA_TETAP}".center(lebar),
+            "BUKTI NOTA PEMBAYARAN".center(lebar),
             garis,
             f"No. INV   : {nota['no_pesanan']}",
             f"Tanggal   : {nota['tanggal']}",
             f"Pelanggan : {nota['pelanggan']}",
-            "-" * 44,
+            "-" * lebar,
             f"{'Item':<20} {'Qty':>4} {'Harga':>8} {'Sub':>9}",
-            "-" * 44,
+            "-" * lebar,
         ]
     )
     for it in nota["items"]:
@@ -191,12 +194,12 @@ def buat_teks_nota(nota: dict, nama_toko: str, alamat_toko: str) -> str:
         )
     lines.extend(
         [
-            "-" * 44,
+            "-" * lebar,
             f"TOTAL BELANJA : Rp {nota['total']:>12,.0f}",
             f"UANG TUNAI    : Rp {nota['tunai']:>12,.0f}",
             f"UANG KEMBALI  : Rp {nota['kembali']:>12,.0f}",
             garis,
-            "Terima kasih telah berbelanja!".center(44),
+            "Terima kasih telah berbelanja!".center(lebar),
             garis,
         ]
     )
@@ -214,15 +217,7 @@ nama_toko_input = st.sidebar.text_input(
 if nama_toko_input.strip():
     st.session_state.nama_toko = nama_toko_input.strip()
 
-alamat_toko_input = st.sidebar.text_input(
-    "Alamat / Catatan Nota",
-    value=st.session_state.alamat_toko,
-    max_chars=45,
-)
-st.session_state.alamat_toko = alamat_toko_input.strip()
-
 nama_toko_aktif = st.session_state.nama_toko or "TOKO KASIR"
-alamat_toko_aktif = st.session_state.alamat_toko
 
 menu = st.sidebar.radio(
     "Pilih Halaman",
@@ -249,7 +244,7 @@ if menu == "Kasir Utama":
     kode_pesanan = f"INV-{st.session_state.no_pesanan:04d}"
 
     # Header Toko + No. INV + Tanggal + Pelanggan
-    h1, h2, h3, h4 = st.columns([2.7, 1.8, 2.2, 3.3], vertical_alignment="center")
+    h1, h2, h3, h4 = st.columns([2.7, 1.7, 2.2, 3.4], vertical_alignment="center")
     with h1:
         st.markdown(
             f"""
@@ -284,7 +279,7 @@ if menu == "Kasir Utama":
             unsafe_allow_html=True,
         )
     with h4:
-        st.markdown('<div class="section-caption">Pelanggan</div>', unsafe_allow_html=True)
+        st.markdown('<div class="top-meta-label">Pelanggan</div>', unsafe_allow_html=True)
         if st.session_state.daftar_pelanggan:
             opsi_pelanggan = [f"{p['ID']} - {p['Nama']}" for p in st.session_state.daftar_pelanggan]
         else:
@@ -303,7 +298,7 @@ if menu == "Kasir Utama":
             f"Total: Rp {nota['total']:,.0f} | Tunai: Rp {nota['tunai']:,.0f} | "
             f"Kembali: Rp {nota['kembali']:,.0f}"
         )
-        teks_nota = buat_teks_nota(nota, nama_toko_aktif, alamat_toko_aktif)
+        teks_nota = buat_teks_nota(nota, nama_toko_aktif)
         with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
@@ -454,9 +449,6 @@ if menu == "Kasir Utama":
                 key=f"editor_order_{st.session_state.order_editor_version}",
             )
 
-            # Sinkronisasi perubahan QTY dan Harga sesuai aturan:
-            # - Jika QTY diedit -> Harga otomatis ikut berubah (harga_satuan * qty_baru)
-            # - Jika Harga diedit -> QTY tetap tidak berubah
             order_baru = []
             ada_perubahan = False
             for idx_row, row in edited_df.iterrows():
@@ -481,12 +473,10 @@ if menu == "Kasir Utama":
                 harga_berubah = harga_edit != harga_lama
 
                 if qty_berubah and not harga_berubah:
-                    # QTY diubah -> otomatis Harga berubah sesuai jumlah QTY baru
                     qty_final = qty_edit
                     harga_final = int(round(harga_satuan_lama * qty_final))
                     ada_perubahan = True
                 elif harga_berubah and not qty_berubah:
-                    # Harga diubah -> QTY tetap tidak berubah
                     qty_final = qty_lama
                     harga_final = harga_edit
                     ada_perubahan = True
