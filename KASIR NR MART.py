@@ -230,4 +230,224 @@ if menu == "Kasir Utama":
                     if item["Kode PLU"] == st.session_state.selected_plu:
                         item["QTY"] += int(qty_input)
                         item["Harga"] = int(harga_input)
-                        item["Subtotal"] = item["QTY"] * item["Harga
+                        item["Subtotal"] = item["QTY"] * item["Harga"]
+                        ditemukan = True
+                        break
+
+                if not ditemukan:
+                    st.session_state.order_list.append(
+                        {
+                            "Kode PLU": st.session_state.selected_plu,
+                            "Nama Barang": st.session_state.katalog[st.session_state.selected_plu]["nama"],
+                            "QTY": int(qty_input),
+                            "Harga": int(harga_input),
+                            "Subtotal": int(qty_input) * int(harga_input),
+                        }
+                    )
+                st.rerun()
+    else:
+        st.warning("Katalog barang kosong. Tambahkan barang di menu 'Daftar Barang Masuk'.")
+
+    st.divider()
+
+    # Area Utama Bawah: Kiri = Tabel Order | Kanan = Ringkasan Pembayaran & Simpan
+    kol_tabel, kol_bayar = st.columns([6.3, 3.7])
+    total_belanja = sum(item["Subtotal"] for item in st.session_state.order_list)
+
+    with kol_tabel:
+        if st.session_state.order_list:
+            df_order = pd.DataFrame(st.session_state.order_list)
+            df_order.index = range(1, len(df_order) + 1)
+            df_order.index.name = "No"
+            st.dataframe(
+                df_order[["Kode PLU", "Nama Barang", "QTY", "Harga", "Subtotal"]],
+                use_container_width=True,
+                height=205,
+            )
+
+            hp1, hp2 = st.columns([2.2, 3.8])
+            with hp1:
+                hapus_no = st.selectbox(
+                    "Pilih No. Item",
+                    options=list(range(1, len(st.session_state.order_list) + 1)),
+                    label_visibility="collapsed",
+                )
+            with hp2:
+                if st.button("Hapus Item Terpilih", use_container_width=True):
+                    st.session_state.order_list.pop(hapus_no - 1)
+                    st.rerun()
+        else:
+            st.info("Belum ada item dalam daftar order. Pilih barang di atas lalu klik **+ Tambah**.")
+
+    with kol_bayar:
+        st.metric("TOTAL BELANJA", f"Rp {total_belanja:,.0f}")
+        uang_tunai = st.number_input("Uang Tunai (Rp)", min_value=0, value=0, step=5000)
+        uang_kembali = uang_tunai - total_belanja
+        st.metric("UANG KEMBALI", f"Rp {uang_kembali:,.0f}")
+
+        b1, b2 = st.columns(2)
+        with b1:
+            if st.button("Reset", use_container_width=True):
+                st.session_state.order_list = []
+                st.rerun()
+        with b2:
+            if st.button("Simpan Transaksi", use_container_width=True, type="primary"):
+                if not st.session_state.order_list:
+                    st.warning("Order masih kosong.")
+                elif uang_tunai < total_belanja:
+                    st.error("Uang tunai kurang.")
+                else:
+                    st.session_state.riwayat_transaksi.append(
+                        {
+                            "No. Pesanan": kode_pesanan,
+                            "Tanggal & Waktu": datetime.now().strftime("%d-%m-%Y %H:%M:%S"),
+                            "Pelanggan": pelanggan_terpilih,
+                            "Jumlah Item": sum(i["QTY"] for i in st.session_state.order_list),
+                            "Total": total_belanja,
+                            "Tunai": uang_tunai,
+                            "Kembali": uang_kembali,
+                        }
+                    )
+                    st.session_state.no_pesanan += 1
+                    st.session_state.order_list = []
+                    st.session_state.pesan_sukses = (
+                        f"Transaksi {kode_pesanan} tersimpan! Kembalian: Rp {uang_kembali:,.0f}"
+                    )
+                    st.rerun()
+
+# ==========================================
+# 2. DAFTAR BARANG MASUK (TAMBAH, EDIT & HAPUS)
+# ==========================================
+elif menu == "Daftar Barang Masuk":
+    st.markdown("#### 📦 Daftar Barang Masuk & Katalog")
+
+    with st.expander("+ Tambah Barang Baru", expanded=True):
+        with st.form("form_barang_masuk", clear_on_submit=True):
+            c1, c2, c3, c4 = st.columns([2, 3.5, 2.5, 2])
+            kode_baru = c1.text_input("Kode PLU", placeholder="PLU006")
+            nama_baru = c2.text_input("Nama Barang", placeholder="Sabun Mandi")
+            harga_baru = c3.number_input("Harga (Rp)", min_value=0, step=500)
+            with c4:
+                st.write("")
+                st.write("")
+                simpan_barang = st.form_submit_button("Simpan", use_container_width=True, type="primary")
+
+            if simpan_barang:
+                kode_bersih = kode_baru.strip().upper()
+                nama_bersih = nama_baru.strip()
+                if kode_bersih and nama_bersih:
+                    st.session_state.katalog[kode_bersih] = {
+                        "nama": nama_bersih,
+                        "harga": int(harga_baru),
+                    }
+                    st.success(f"Barang '{nama_bersih}' ({kode_bersih}) disimpan.")
+                    st.rerun()
+                else:
+                    st.error("Kode PLU dan Nama Barang wajib diisi.")
+
+    if st.session_state.katalog:
+        df_katalog = pd.DataFrame(
+            [
+                {"Kode PLU": k, "Nama Barang": v["nama"], "Harga": v["harga"]}
+                for k, v in st.session_state.katalog.items()
+            ]
+        )
+        st.dataframe(df_katalog, use_container_width=True, hide_index=True, height=195)
+
+        st.markdown("##### ✏️ Edit atau Hapus Barang")
+        plu_tersedia = list(st.session_state.katalog.keys())
+        pilihan_plu = st.selectbox(
+            "Pilih Barang",
+            options=plu_tersedia,
+            format_func=lambda k: (
+                f"{k} - {st.session_state.katalog[k]['nama']} "
+                f"(Rp {st.session_state.katalog[k]['harga']:,.0f})"
+            ),
+        )
+
+        data_plu = st.session_state.katalog[pilihan_plu]
+        e1, e2, e3 = st.columns([3, 3, 2])
+        with e1:
+            edit_kode = st.text_input("Kode PLU", value=pilihan_plu, key="edit_kode_input")
+        with e2:
+            edit_nama = st.text_input("Nama Barang", value=data_plu["nama"], key="edit_nama_input")
+        with e3:
+            edit_harga = st.number_input(
+                "Harga (Rp)",
+                min_value=0,
+                value=int(data_plu["harga"]),
+                step=500,
+                key="edit_harga_input",
+            )
+
+        act_edit, act_hapus = st.columns(2)
+        with act_edit:
+            if st.button("Update Barang", use_container_width=True, type="primary"):
+                kode_update = edit_kode.strip().upper()
+                nama_update = edit_nama.strip()
+                if not kode_update or not nama_update:
+                    st.error("Kode PLU dan Nama Barang tidak boleh kosong.")
+                elif kode_update != pilihan_plu and kode_update in st.session_state.katalog:
+                    st.error(f"Kode PLU '{kode_update}' sudah dipakai barang lain.")
+                else:
+                    if kode_update != pilihan_plu:
+                        del st.session_state.katalog[pilihan_plu]
+                    st.session_state.katalog[kode_update] = {
+                        "nama": nama_update,
+                        "harga": int(edit_harga),
+                    }
+                    if st.session_state.get("selected_plu") == pilihan_plu:
+                        st.session_state.selected_plu = kode_update
+                    st.success(f"Barang '{kode_update}' berhasil diperbarui.")
+                    st.rerun()
+
+        with act_hapus:
+            if st.button("Hapus Barang", use_container_width=True):
+                del st.session_state.katalog[pilihan_plu]
+                if st.session_state.get("selected_plu") == pilihan_plu:
+                    sisa = list(st.session_state.katalog.keys())
+                    st.session_state.selected_plu = sisa[0] if sisa else None
+                st.success(f"Barang '{pilihan_plu}' berhasil dihapus.")
+                st.rerun()
+    else:
+        st.info("Katalog barang masih kosong. Silakan tambah barang baru di atas.")
+
+# ==========================================
+# 3. RIWAYAT TRANSAKSI
+# ==========================================
+elif menu == "Riwayat Transaksi":
+    st.markdown("#### 🧾 Riwayat Transaksi")
+    if st.session_state.riwayat_transaksi:
+        df_riwayat = pd.DataFrame(st.session_state.riwayat_transaksi)
+        st.dataframe(df_riwayat, use_container_width=True, hide_index=True)
+        st.metric("Total Omzet Tercatat", f"Rp {df_riwayat['Total'].sum():,.0f}")
+    else:
+        st.info("Belum ada transaksi yang tersimpan.")
+
+# ==========================================
+# 4. DAFTAR PELANGGAN
+# ==========================================
+elif menu == "Daftar Pelanggan":
+    st.markdown("#### 👥 Daftar Pelanggan")
+    with st.form("form_pelanggan", clear_on_submit=True):
+        c1, c2, c3, c4 = st.columns([2, 3, 3, 2])
+        id_plg = c1.text_input("ID Pelanggan", placeholder="PLG03")
+        nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
+        hp_plg = c3.text_input("No. HP", placeholder="081298765432")
+        with c4:
+            st.write("")
+            st.write("")
+            simpan_plg = st.form_submit_button("Tambah", use_container_width=True, type="primary")
+
+        if simpan_plg and id_plg.strip() and nama_plg.strip():
+            st.session_state.daftar_pelanggan.append(
+                {
+                    "ID": id_plg.strip().upper(),
+                    "Nama": nama_plg.strip(),
+                    "No. HP": hp_plg.strip() or "-",
+                }
+            )
+            st.success("Pelanggan berhasil ditambahkan.")
+            st.rerun()
+
+    st.dataframe(pd.DataFrame(st.session_state.daftar_pelanggan), use_container_width=True, hide_index=True)
