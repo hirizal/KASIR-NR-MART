@@ -47,7 +47,7 @@ if "no_pesanan" not in st.session_state or not isinstance(st.session_state.no_pe
     st.session_state.no_pesanan = 1
 
 if "riwayat_transaksi" not in st.session_state or not isinstance(st.session_state.riwayat_transaksi, list):
-    st.session_state.riwayat_transaksi = []
+    st.write("Debug riwayat:", st.session_state.riwayat_transaksi)
 
 if "daftar_pelanggan" not in st.session_state or not isinstance(st.session_state.daftar_pelanggan, list):
     st.session_state.daftar_pelanggan = [
