@@ -431,4 +431,186 @@ elif menu == "Daftar Barang Masuk":
                 if st.session_state.get("selected_plu") == pilihan_plu:
                     sisa = list(st.session_state.katalog.keys())
                     st.session_state.selected_plu = sisa[0] if sisa else None
-                st.success(f"Barang '{pilihan_
+                st.success(f"Barang '{pilihan_plu}' dihapus.")
+                st.rerun()
+    else:
+        st.info("Katalog barang masih kosong. Tambahkan barang baru di atas.")
+
+# ==========================================
+# 3. STOK PENYIMPANAN (WAREHOUSE & DISPLAY)
+# ==========================================
+elif menu == "Stok Penyimpanan":
+    st.markdown("#### 🏬 Stok Penyimpanan (Warehouse & Display)")
+
+    if st.session_state.katalog:
+        total_wh = sum(int(v["warehouse"]) for v in st.session_state.katalog.values())
+        total_disp = sum(int(v["display"]) for v in st.session_state.katalog.values())
+        jml_kosong = sum(
+            1 for v in st.session_state.katalog.values() if status_stok(v["warehouse"], v["display"]) != "TERSEDIA"
+        )
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Total Stok Warehouse", f"{total_wh:,} unit")
+        m2.metric("Total Stok Display", f"{total_disp:,} unit")
+        m3.metric("Perlu Perhatian / Kosong", f"{jml_kosong} item")
+
+        df_stok = pd.DataFrame(
+            [
+                {
+                    "Kode PLU": k,
+                    "Nama Barang": v["nama"],
+                    "Stok Warehouse": v["warehouse"],
+                    "Stok Display": v["display"],
+                    "Total Stok": v["warehouse"] + v["display"],
+                    "Ketersediaan": status_stok(v["warehouse"], v["display"]),
+                }
+                for k, v in st.session_state.katalog.items()
+            ]
+        )
+        st.dataframe(df_stok, use_container_width=True, hide_index=True, height=195)
+
+        st.markdown("##### Pindahkan / Sesuaikan Stok Warehouse & Display")
+        plu_stok_list = list(st.session_state.katalog.keys())
+        plu_pilih_stok = st.selectbox(
+            "Pilih Barang",
+            options=plu_stok_list,
+            format_func=lambda k: (
+                f"{k} - {st.session_state.katalog[k]['nama']} "
+                f"[WH: {st.session_state.katalog[k]['warehouse']} | Display: {st.session_state.katalog[k]['display']}]"
+            ),
+        )
+
+        brg_s = st.session_state.katalog[plu_pilih_stok]
+
+        # A. Transfer dari Warehouse ke Display
+        st.caption("Pindahkan stok dari **Warehouse** ke **Display**")
+        t1, t2 = st.columns([3, 2])
+        with t1:
+            qty_pindah = st.number_input(
+                "Jumlah Pindah ke Display",
+                min_value=1,
+                max_value=max(1, int(brg_s["warehouse"])),
+                value=1,
+                step=1,
+                disabled=(int(brg_s["warehouse"]) <= 0),
+            )
+        with t2:
+            st.write("")
+            st.write("")
+            if st.button(
+                "➡️ Pindah WH ke Display",
+                use_container_width=True,
+                type="primary",
+                disabled=(int(brg_s["warehouse"]) <= 0),
+            ):
+                st.session_state.katalog[plu_pilih_stok]["warehouse"] -= int(qty_pindah)
+                st.session_state.katalog[plu_pilih_stok]["display"] += int(qty_pindah)
+                st.success(f"{qty_pindah} unit '{brg_s['nama']}' dipindahkan ke Display.")
+                st.rerun()
+
+        # B. Atur manual atau Hapus barang
+        st.caption("Atur manual jumlah stok atau hapus barang")
+        s1, s2, s3, s4 = st.columns([2, 2, 3, 3])
+        with s1:
+            set_wh = st.number_input("Set Warehouse", min_value=0, value=int(brg_s["warehouse"]), step=1)
+        with s2:
+            set_disp = st.number_input("Set Display", min_value=0, value=int(brg_s["display"]), step=1)
+        with s3:
+            st.write("")
+            st.write("")
+            if st.button("💾 Simpan Stok", use_container_width=True):
+                st.session_state.katalog[plu_pilih_stok]["warehouse"] = int(set_wh)
+                st.session_state.katalog[plu_pilih_stok]["display"] = int(set_disp)
+                st.success(f"Stok '{brg_s['nama']}' diperbarui (WH: {set_wh}, Display: {set_disp}).")
+                st.rerun()
+        with s4:
+            st.write("")
+            st.write("")
+            if st.button("🗑️ Hapus Barang", use_container_width=True, key="hapus_di_stok"):
+                del st.session_state.katalog[plu_pilih_stok]
+                st.success(f"Barang '{plu_pilih_stok}' dihapus dari penyimpanan.")
+                st.rerun()
+    else:
+        st.info("Belum ada barang di penyimpanan.")
+
+# ==========================================
+# 4. RIWAYAT TRANSAKSI (LIHAT & HAPUS)
+# ==========================================
+elif menu == "Riwayat Transaksi":
+    st.markdown("#### 🧾 Riwayat Transaksi")
+    if st.session_state.riwayat_transaksi:
+        df_riwayat = pd.DataFrame(st.session_state.riwayat_transaksi)
+        st.dataframe(df_riwayat, use_container_width=True, hide_index=True, height=220)
+
+        r1, r2 = st.columns([2, 3])
+        r1.metric("Total Omzet Tercatat", f"Rp {df_riwayat['Total'].sum():,.0f}")
+        with r2:
+            st.metric("Jumlah Transaksi", f"{len(st.session_state.riwayat_transaksi)} transaksi")
+
+        st.markdown("##### Hapus Riwayat Transaksi")
+        h_col1, h_col2, h_col3 = st.columns([4, 3, 3])
+        with h_col1:
+            opsi_trx = [
+                f"#{idx + 1} - {t['No. Pesanan']} ({t['Tanggal & Waktu']}) - Rp {t['Total']:,.0f}"
+                for idx, t in enumerate(st.session_state.riwayat_transaksi)
+            ]
+            trx_terpilih = st.selectbox("Pilih Transaksi", options=opsi_trx, label_visibility="collapsed")
+        with h_col2:
+            if st.button("🗑️ Hapus Transaksi Terpilih", use_container_width=True):
+                idx_hapus = opsi_trx.index(trx_terpilih)
+                st.session_state.riwayat_transaksi.pop(idx_hapus)
+                st.success("Transaksi terpilih berhasil dihapus.")
+                st.rerun()
+        with h_col3:
+            if st.button("🧹 Hapus Semua Riwayat", use_container_width=True):
+                st.session_state.riwayat_transaksi = []
+                st.success("Semua riwayat transaksi dihapus.")
+                st.rerun()
+    else:
+        st.info("Belum ada transaksi yang tersimpan.")
+
+# ==========================================
+# 5. DAFTAR PELANGGAN (TAMBAH & HAPUS)
+# ==========================================
+elif menu == "Daftar Pelanggan":
+    st.markdown("#### 👥 Daftar Pelanggan")
+    with st.form("form_pelanggan", clear_on_submit=True):
+        c1, c2, c3, c4 = st.columns([2, 3, 3, 2])
+        id_plg = c1.text_input("ID Pelanggan", placeholder="PLG03")
+        nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
+        hp_plg = c3.text_input("No. HP", placeholder="081298765432")
+        with c4:
+            st.write("")
+            st.write("")
+            simpan_plg = st.form_submit_button("Tambah", use_container_width=True)
+
+        if simpan_plg and id_plg.strip() and nama_plg.strip():
+            st.session_state.daftar_pelanggan.append(
+                {
+                    "ID": id_plg.strip().upper(),
+                    "Nama": nama_plg.strip(),
+                    "No. HP": hp_plg.strip() or "-",
+                }
+            )
+            st.success("Pelanggan berhasil ditambahkan.")
+            st.rerun()
+
+    if st.session_state.daftar_pelanggan:
+        st.dataframe(pd.DataFrame(st.session_state.daftar_pelanggan), use_container_width=True, hide_index=True, height=200)
+
+        st.markdown("##### Hapus Pelanggan")
+        p_col1, p_col2 = st.columns([6, 4])
+        with p_col1:
+            opsi_plg_hapus = [
+                f"{idx + 1}. {p['ID']} - {p['Nama']} ({p['No. HP']})"
+                for idx, p in enumerate(st.session_state.daftar_pelanggan)
+            ]
+            plg_hapus_pilihan = st.selectbox("Pilih Pelanggan", options=opsi_plg_hapus, label_visibility="collapsed")
+        with p_col2:
+            if st.button("🗑️ Hapus Pelanggan Terpilih", use_container_width=True):
+                idx_plg = opsi_plg_hapus.index(plg_hapus_pilihan)
+                st.session_state.daftar_pelanggan.pop(idx_plg)
+                st.success("Pelanggan berhasil dihapus.")
+                st.rerun()
+    else:
+        st.info("Belum ada data pelanggan.")
