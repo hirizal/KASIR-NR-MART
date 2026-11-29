@@ -1,4 +1,4 @@
-from datetime import datetime
+from datetime import datetime, timedelta, timezone
 import hashlib
 import json
 import os
@@ -12,24 +12,37 @@ st.set_page_config(
     layout="wide",
 )
 
-ALAMAT_NOTA_TETAP = "JALAN JUANDA TIMUR, DESA BETRO KECAMATAN KEMLAGI KABUPATEN MOJOKERTO"
-TELP_NOTA_TETAP = "085704616998"
+WIB = timezone(timedelta(hours=7))
 DATA_FILE = "toko_data.json"
+
+
+def waktu_wib(fmt: str = "%d-%m-%Y %H:%M:%S") -> str:
+    return datetime.now(WIB).strftime(fmt)
 
 
 def hash_sandi(sandi: str) -> str:
     return hashlib.sha256(sandi.encode("utf-8")).hexdigest()
 
 
-def data_awal_akun(nama_toko: str = "NR MART") -> dict:
+def profil_default(nama_toko: str = "TOKO KASIR", pemilik: str = "Pemilik Toko") -> dict:
     return {
-        "nama_toko": nama_toko,
+        "nama_toko": nama_toko.strip() or "TOKO KASIR",
+        "alamat": "",
+        "no_telp": "",
+        "nama_pemilik": pemilik.strip() or "Pemilik Toko",
+    }
+
+
+def data_awal_akun(nama_toko: str = "TOKO KASIR", pemilik: str = "Pemilik Toko") -> dict:
+    profil = profil_default(nama_toko, pemilik)
+    return {
+        "profil": profil,
         "katalog": {
-            "PLU001": {"nama": "Beras Ramos 5kg", "harga": 72000, "warehouse": 30, "display": 10},
+            "PLU001": {"nama": "Beras 5kg", "harga": 72000, "warehouse": 30, "display": 10},
             "PLU002": {"nama": "Minyak Goreng 2L", "harga": 36000, "warehouse": 40, "display": 12},
             "PLU003": {"nama": "Gula Pasir 1kg", "harga": 17000, "warehouse": 50, "display": 15},
             "PLU004": {"nama": "Telur Ayam 1kg", "harga": 28000, "warehouse": 25, "display": 8},
-            "PLU005": {"nama": "Kopi Instan Sachet", "harga": 10000, "warehouse": 60, "display": 20},
+            "PLU005": {"nama": "Kopi Sachet", "harga": 10000, "warehouse": 60, "display": 20},
         },
         "order_list": [],
         "no_pesanan": 1,
@@ -37,21 +50,64 @@ def data_awal_akun(nama_toko: str = "NR MART") -> dict:
         "riwayat_hutang": [],
         "daftar_pelanggan": [
             {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-"},
-            {"ID": "PLG02", "Nama": "Budi Santoso", "No. HP": "081234567890"},
         ],
     }
+
+
+def normalisasi_akun(akun: dict, fallback_user: str) -> dict:
+    if not isinstance(akun, dict):
+        akun = data_awal_akun(fallback_user.upper(), "Pemilik Toko")
+
+    profil_lama = akun.get("profil")
+    if not isinstance(profil_lama, dict):
+        profil_lama = {}
+
+    nama_toko_awal = (
+        profil_lama.get("nama_toko")
+        or akun.get("nama_toko")
+        or fallback_user.upper()
+    )
+    pemilik_awal = profil_lama.get("nama_pemilik") or "Pemilik Toko"
+
+    akun["profil"] = {
+        "nama_toko": str(nama_toko_awal).strip() or "TOKO KASIR",
+        "alamat": str(profil_lama.get("alamat") or "").strip(),
+        "no_telp": str(profil_lama.get("no_telp") or "").strip(),
+        "nama_pemilik": str(pemilik_awal).strip() or "Pemilik Toko",
+    }
+
+    if not isinstance(akun.get("katalog"), dict):
+        akun["katalog"] = {}
+    for _kode, _info in akun["katalog"].items():
+        if isinstance(_info, dict):
+            _info.setdefault("warehouse", 0)
+            _info.setdefault("display", 0)
+
+    if not isinstance(akun.get("order_list"), list):
+        akun["order_list"] = []
+    if not isinstance(akun.get("no_pesanan"), int):
+        akun["no_pesanan"] = 1
+    if not isinstance(akun.get("riwayat_transaksi"), list):
+        akun["riwayat_transaksi"] = []
+    if not isinstance(akun.get("riwayat_hutang"), list):
+        akun["riwayat_hutang"] = []
+    if not isinstance(akun.get("daftar_pelanggan"), list):
+        akun["daftar_pelanggan"] = [{"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-"}]
+
+    return akun
 
 
 def muat_database() -> dict:
     default_db = {
         "users": {
-            "nrmart": {
+            "demo": {
                 "password_hash": hash_sandi("1234"),
-                "nama_toko": "NR MART",
+                "nama_toko": "TOKO KASIR",
+                "nama_pemilik": "Pemilik Toko",
             }
         },
         "accounts": {
-            "nrmart": data_awal_akun("NR MART"),
+            "demo": data_awal_akun("TOKO KASIR", "Pemilik Toko"),
         },
     }
     if not os.path.exists(DATA_FILE):
@@ -61,11 +117,18 @@ def muat_database() -> dict:
             loaded = json.load(f)
         if not isinstance(loaded, dict):
             return default_db
-        loaded.setdefault("users", default_db["users"])
-        loaded.setdefault("accounts", default_db["accounts"])
+        if not isinstance(loaded.get("users"), dict):
+            loaded["users"] = default_db["users"]
+        if not isinstance(loaded.get("accounts"), dict):
+            loaded["accounts"] = {}
+
         for uname, uinfo in loaded["users"].items():
+            u_nama = uinfo.get("nama_toko", uname.upper()) if isinstance(uinfo, dict) else uname.upper()
+            u_pemilik = uinfo.get("nama_pemilik", "Pemilik Toko") if isinstance(uinfo, dict) else "Pemilik Toko"
             if uname not in loaded["accounts"]:
-                loaded["accounts"][uname] = data_awal_akun(uinfo.get("nama_toko", uname.upper()))
+                loaded["accounts"][uname] = data_awal_akun(u_nama, u_pemilik)
+            else:
+                loaded["accounts"][uname] = normalisasi_akun(loaded["accounts"][uname], uname)
         return loaded
     except Exception:
         return default_db
@@ -91,7 +154,7 @@ st.markdown(
             font-size: 0.78rem;
         }
         section[data-testid="stSidebar"] {
-            width: 215px !important;
+            width: 220px !important;
         }
         section[data-testid="stSidebar"] .block-container {
             padding-top: 1.1rem;
@@ -123,6 +186,9 @@ st.markdown(
             color: #cbd5e1;
             margin: 0;
             line-height: 1.15;
+            white-space: nowrap;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
         .top-meta-box {
             background-color: #f8fafc;
@@ -203,19 +269,28 @@ def status_stok_display(qty_display: int) -> str:
     return "TERSEDIA"
 
 
-def buat_teks_nota(nota: dict, nama_toko: str) -> str:
+def buat_teks_nota(nota: dict, profil: dict) -> str:
     lebar = 44
-    toko_bersih = (nama_toko.strip() or "TOKO KASIR").upper()[:lebar]
+    nama_toko = (profil.get("nama_toko") or "TOKO KASIR").strip().upper()[:lebar]
+    alamat = (profil.get("alamat") or "").strip()
+    no_telp = (profil.get("no_telp") or "").strip()
+    pemilik = (profil.get("nama_pemilik") or "").strip()
+
     garis = "=" * lebar
     lines = [
         garis,
-        toko_bersih.center(lebar),
+        nama_toko.center(lebar),
     ]
-    for baris_alamat in textwrap.wrap(ALAMAT_NOTA_TETAP, width=lebar):
-        lines.append(baris_alamat.center(lebar))
+    if alamat:
+        for baris_alamat in textwrap.wrap(alamat, width=lebar):
+            lines.append(baris_alamat.center(lebar))
+    if no_telp:
+        lines.append(f"Telp: {no_telp}".center(lebar))
+    if pemilik:
+        lines.append(f"Pemilik: {pemilik}".center(lebar))
+
     lines.extend(
         [
-            f"Telp: {TELP_NOTA_TETAP}".center(lebar),
             "BUKTI NOTA PEMBAYARAN".center(lebar),
             garis,
             f"No. INV   : {nota['no_pesanan']}",
@@ -254,7 +329,7 @@ def buat_teks_nota(nota: dict, nama_toko: str) -> str:
 
 
 # ==========================================
-# HALAMAN LOGIN / DAFTAR AKUN (KOMPUTER & HP)
+# HALAMAN LOGIN / DAFTAR AKUN (UNTUK SEMUA ORANG)
 # ==========================================
 if st.session_state.logged_in_user is None:
     st.markdown(
@@ -263,7 +338,7 @@ if st.session_state.logged_in_user is None:
             <span style="font-size: 1.05rem;">🔐</span>
             <div>
                 <p class="header-title">LOGIN APLIKASI KASIR POS</p>
-                <p class="header-sub">Bisa jalan offline di Komputer &amp; HP dengan Username yang sama</p>
+                <p class="header-sub">Akses di Komputer, Laptop &amp; HP menggunakan Username yang sama</p>
             </div>
         </div>
         """,
@@ -274,16 +349,18 @@ if st.session_state.logged_in_user is None:
 
     with tab_login:
         with st.form("form_login_kasir"):
-            u_login = st.text_input("Username", placeholder="Contoh: nrmart").strip().lower()
+            u_login = st.text_input("Username", placeholder="Contoh: demo").strip().lower()
             p_login = st.text_input("Kata Sandi / PIN", type="password", placeholder="Masukkan sandi")
             btn_login = st.form_submit_button("Masuk Aplikasi", use_container_width=True, type="primary")
 
             if btn_login:
                 users = st.session_state.db.get("users", {})
                 if u_login in users and users[u_login].get("password_hash") == hash_sandi(p_login):
+                    u_info = users[u_login] if isinstance(users[u_login], dict) else {}
                     if u_login not in st.session_state.db["accounts"]:
                         st.session_state.db["accounts"][u_login] = data_awal_akun(
-                            users[u_login].get("nama_toko", u_login.upper())
+                            u_info.get("nama_toko", u_login.upper()),
+                            u_info.get("nama_pemilik", "Pemilik Toko"),
                         )
                         simpan_database(st.session_state.db)
                     st.session_state.logged_in_user = u_login
@@ -292,12 +369,13 @@ if st.session_state.logged_in_user is None:
                 else:
                     st.error("Username atau kata sandi salah.")
 
-        st.caption("Akun uji coba bawaan: Username **`nrmart`** | Sandi **`1234`**")
+        st.caption("Akun uji coba: Username **`demo`** | Sandi **`1234`**")
 
     with tab_daftar:
         with st.form("form_daftar_akun"):
-            u_baru = st.text_input("Buat Username Baru", placeholder="Contoh: toko_jaya").strip().lower()
-            toko_baru = st.text_input("Nama Toko", placeholder="Contoh: TOKO JAYA").strip()
+            u_baru = st.text_input("Buat Username Baru", placeholder="Contoh: toko_berkah").strip().lower()
+            toko_baru = st.text_input("Nama Toko", placeholder="Contoh: TOKO BERKAH").strip()
+            pemilik_baru = st.text_input("Nama Pemilik", placeholder="Contoh: Ahmad").strip()
             p_baru = st.text_input("Buat Kata Sandi / PIN", type="password", placeholder="Minimal 3 karakter")
             btn_daftar = st.form_submit_button("Daftar & Masuk", use_container_width=True, type="primary")
 
@@ -309,11 +387,13 @@ if st.session_state.logged_in_user is None:
                     st.error("Username sudah digunakan. Silakan pilih username lain.")
                 else:
                     nama_t = toko_baru or u_baru.upper()
+                    nama_p = pemilik_baru or "Pemilik Toko"
                     st.session_state.db["users"][u_baru] = {
                         "password_hash": hash_sandi(p_baru),
                         "nama_toko": nama_t,
+                        "nama_pemilik": nama_p,
                     }
-                    st.session_state.db["accounts"][u_baru] = data_awal_akun(nama_t)
+                    st.session_state.db["accounts"][u_baru] = data_awal_akun(nama_t, nama_p)
                     simpan_database(st.session_state.db)
                     st.session_state.logged_in_user = u_baru
                     st.session_state.nota_terakhir = None
@@ -326,36 +406,18 @@ if st.session_state.logged_in_user is None:
 # DATA AKTIF BERDASARKAN USERNAME LOGIN
 # ==========================================
 active_user = st.session_state.logged_in_user
-akun = st.session_state.db["accounts"].setdefault(active_user, data_awal_akun(active_user.upper()))
-akun.setdefault("nama_toko", active_user.upper())
-akun.setdefault("katalog", {})
-akun.setdefault("order_list", [])
-akun.setdefault("no_pesanan", 1)
-akun.setdefault("riwayat_transaksi", [])
-akun.setdefault("riwayat_hutang", [])
-akun.setdefault("daftar_pelanggan", [])
+akun = normalisasi_akun(
+    st.session_state.db["accounts"].get(active_user, data_awal_akun(active_user.upper(), "Pemilik Toko")),
+    active_user,
+)
+st.session_state.db["accounts"][active_user] = akun
+profil_toko = akun["profil"]
+nama_toko_aktif = profil_toko["nama_toko"] or "TOKO KASIR"
 
-for _kode, _info in akun["katalog"].items():
-    if isinstance(_info, dict):
-        _info.setdefault("warehouse", 0)
-        _info.setdefault("display", 0)
-
-# --- SIDEBAR: AKUN, NAMA TOKO & MENU ---
+# --- SIDEBAR: PROFIL SINGKAT & MENU ---
 st.sidebar.markdown("### 🏪 MENU APLIKASI")
 st.sidebar.caption(f"Akun: **`{active_user}`**")
-
-nama_toko_input = st.sidebar.text_input(
-    "Nama Toko",
-    value=akun["nama_toko"],
-    max_chars=38,
-)
-if nama_toko_input.strip() and nama_toko_input.strip() != akun["nama_toko"]:
-    akun["nama_toko"] = nama_toko_input.strip()
-    if active_user in st.session_state.db["users"]:
-        st.session_state.db["users"][active_user]["nama_toko"] = akun["nama_toko"]
-    simpan_database(st.session_state.db)
-
-nama_toko_aktif = akun["nama_toko"] or active_user.upper()
+st.sidebar.caption(f"Toko: **{nama_toko_aktif}**")
 
 menu = st.sidebar.radio(
     "Pilih Halaman",
@@ -366,6 +428,7 @@ menu = st.sidebar.radio(
         "Riwayat Transaksi",
         "Riwayat Hutang Pelanggan",
         "Daftar Pelanggan",
+        "Profil Toko",
     ],
     label_visibility="collapsed",
 )
@@ -386,10 +449,10 @@ if st.sidebar.button("🚪 Keluar (Logout)", use_container_width=True):
 # 1. HALAMAN KASIR UTAMA
 # ==========================================
 if menu == "Kasir Utama":
-    waktu_sekarang = datetime.now().strftime("%d-%m-%Y %H:%M")
+    waktu_sekarang = waktu_wib("%d-%m-%Y %H:%M:%S")
     kode_pesanan = f"INV-{int(akun['no_pesanan']):04d}"
 
-    h1, h2, h3, h4 = st.columns([2.7, 1.7, 2.2, 3.4], vertical_alignment="center")
+    h1, h2, h3, h4 = st.columns([2.6, 1.6, 2.5, 3.3], vertical_alignment="center")
     with h1:
         st.markdown(
             f"""
@@ -397,7 +460,7 @@ if menu == "Kasir Utama":
                 <span style="font-size: 0.95rem;">🛒</span>
                 <div style="min-width: 0;">
                     <p class="header-title">{nama_toko_aktif}</p>
-                    <p class="header-sub">User: {active_user}</p>
+                    <p class="header-sub">{profil_toko.get("nama_pemilik") or active_user}</p>
                 </div>
             </div>
             """,
@@ -417,12 +480,14 @@ if menu == "Kasir Utama":
         st.markdown(
             f"""
             <div class="top-meta-box">
-                <div class="top-meta-label">Tanggal &amp; Waktu</div>
+                <div class="top-meta-label">Tanggal &amp; Jam (WIB)</div>
                 <div class="top-meta-val">{waktu_sekarang}</div>
             </div>
             """,
             unsafe_allow_html=True,
         )
+        if st.button("🔄 Update Jam", key="btn_update_jam_header", use_container_width=True):
+            st.rerun()
     with h4:
         st.markdown('<div class="top-meta-label">Pelanggan</div>', unsafe_allow_html=True)
         if akun["daftar_pelanggan"]:
@@ -449,7 +514,7 @@ if menu == "Kasir Utama":
                 f"Total: Rp {nota['total']:,.0f} | Bayar: Rp {nota['tunai']:,.0f} | "
                 f"Kembali: Rp {nota['kembali']:,.0f}"
             )
-        teks_nota = buat_teks_nota(nota, nama_toko_aktif)
+        teks_nota = buat_teks_nota(nota, profil_toko)
         with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
@@ -682,7 +747,7 @@ if menu == "Kasir Utama":
             uang_kembali = 0
             sisa_hutang_baru = 0
             st.info(f"Nominal Transfer: **Rp {total_belanja:,.0f}** (Lunas)")
-        else:  # Hutang
+        else:
             uang_bayar = st.number_input("Bayar Awal / DP (Rp)", min_value=0, value=0, step=5000)
             sisa_hutang_baru = max(0, total_belanja - uang_bayar)
             uang_kembali = 0
@@ -716,7 +781,7 @@ if menu == "Kasir Utama":
                         for it in akun["order_list"]:
                             akun["katalog"][it["Kode PLU"]]["display"] -= int(it["QTY"])
 
-                        waktu_simpan = datetime.now().strftime("%d-%m-%Y %H:%M:%S")
+                        waktu_simpan = waktu_wib("%d-%m-%Y %H:%M:%S")
                         items_copy = [dict(x) for x in akun["order_list"]]
                         status_trx = "Hutang" if metode_bayar == "Hutang" else "Lunas"
 
@@ -1076,7 +1141,6 @@ elif menu == "Riwayat Hutang Pelanggan":
                 if sisa_baru == 0:
                     rec_h["Status"] = "Lunas"
 
-                # Sinkronkan status pada riwayat transaksi jika cocok
                 for trx in akun["riwayat_transaksi"]:
                     if trx.get("No. Pesanan") == rec_h.get("No. Pesanan"):
                         trx["Bayar"] = int(trx.get("Bayar", 0)) + bayar_h
@@ -1103,7 +1167,7 @@ elif menu == "Daftar Pelanggan":
     st.markdown(f"#### 👥 Daftar Pelanggan — {nama_toko_aktif}")
     with st.form("form_pelanggan", clear_on_submit=True):
         c1, c2, c3, c4 = st.columns([2, 3, 3, 2])
-        id_plg = c1.text_input("ID Pelanggan", placeholder="PLG03")
+        id_plg = c1.text_input("ID Pelanggan", placeholder="PLG02")
         nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
         hp_plg = c3.text_input("No. HP", placeholder="081298765432")
         with c4:
@@ -1148,3 +1212,69 @@ elif menu == "Daftar Pelanggan":
                 st.rerun()
     else:
         st.info("Daftar pelanggan masih kosong.")
+
+# ==========================================
+# 7. PROFIL TOKO (EDIT NAMA, ALAMAT, TELP & PEMILIK)
+# ==========================================
+elif menu == "Profil Toko":
+    st.markdown(f"#### 🏬 Edit Profil Toko — {nama_toko_aktif}")
+    st.caption("Data profil toko digunakan pada tampilan aplikasi dan bukti nota pembayaran.")
+
+    with st.form("form_profil_toko"):
+        p_col1, p_col2 = st.columns(2)
+        with p_col1:
+            input_nama_toko = st.text_input(
+                "Nama Toko",
+                value=profil_toko.get("nama_toko", ""),
+                max_chars=45,
+                placeholder="Masukkan nama toko",
+            )
+            input_no_telp = st.text_input(
+                "Nomor Telepon",
+                value=profil_toko.get("no_telp", ""),
+                max_chars=25,
+                placeholder="Contoh: 081234567890",
+            )
+        with p_col2:
+            input_pemilik = st.text_input(
+                "Nama Pemilik",
+                value=profil_toko.get("nama_pemilik", ""),
+                max_chars=45,
+                placeholder="Masukkan nama pemilik toko",
+            )
+            input_alamat = st.text_area(
+                "Alamat Toko",
+                value=profil_toko.get("alamat", ""),
+                height=78,
+                placeholder="Masukkan alamat lengkap toko",
+            )
+
+        simpan_profil = st.form_submit_button("💾 Simpan Profil Toko", use_container_width=True, type="primary")
+        if simpan_profil:
+            nama_baru_p = input_nama_toko.strip() or "TOKO KASIR"
+            pemilik_baru_p = input_pemilik.strip() or "Pemilik Toko"
+            alamat_baru_p = input_alamat.strip()
+            telp_baru_p = input_no_telp.strip()
+
+            akun["profil"] = {
+                "nama_toko": nama_baru_p,
+                "alamat": alamat_baru_p,
+                "no_telp": telp_baru_p,
+                "nama_pemilik": pemilik_baru_p,
+            }
+            if active_user in st.session_state.db.get("users", {}) and isinstance(
+                st.session_state.db["users"][active_user], dict
+            ):
+                st.session_state.db["users"][active_user]["nama_toko"] = nama_baru_p
+                st.session_state.db["users"][active_user]["nama_pemilik"] = pemilik_baru_p
+
+            simpan_database(st.session_state.db)
+            st.success("Profil toko berhasil disimpan.")
+            st.rerun()
+
+    st.divider()
+    st.markdown("##### Ringkasan Profil Aktif")
+    st.write(f"**Nama Toko:** {profil_toko.get('nama_toko') or '-'}")
+    st.write(f"**Nama Pemilik:** {profil_toko.get('nama_pemilik') or '-'}")
+    st.write(f"**Nomor Telepon:** {profil_toko.get('no_telp') or '-'}")
+    st.write(f"**Alamat:** {profil_toko.get('alamat') or '-'}")
