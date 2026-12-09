@@ -604,7 +604,7 @@ if menu == "Kasir Utama":
         pdf.cell(0, 4, text=baris, new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
-        teks_nota = buat_teks_nota(nota, profil_toko)
+    teks_nota = buat_teks_nota(nota, profil_toko)
         with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
