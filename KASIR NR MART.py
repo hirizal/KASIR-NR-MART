@@ -597,7 +597,7 @@ if menu == "Kasir Utama":
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
             with nc1:
                 st.download_button(
-                    label ="Cetak/Unduh Nota(.p)teks.txt,
+                    label="🖨️ Cetak / Unduh Nota (.txt)"
                     data=teks_nota,
                     file_name=f"{nota['no_pesanan']}_nota.txt",
                     mime="text/plain",
