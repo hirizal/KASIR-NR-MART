@@ -597,13 +597,13 @@ if menu == "Kasir Utama":
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
             with nc1:
                 st.download_button(
-                    label="🖨️ Cetak / Unduh Nota (.txt)"
-                    data=teks_nota,
-                    file_name=f"{nota['no_pesanan']}_nota.txt",
-                    mime="text/plain",
-                    use_container_width=True,
-                    type="primary",
-                )
+                label="🖨️ Cetak / Unduh Nota (.txt)",
+                data=teks_nota,
+                file_name=f"{nota['no_pesanan']}_nota.txt",
+                mime="text/plain",
+                use_container_width=True,
+                type="primary",
+            )
             with nc2:
                 if st.button("Tutup Nota", use_container_width=True):
                     st.session_state.nota_terakhir = None
