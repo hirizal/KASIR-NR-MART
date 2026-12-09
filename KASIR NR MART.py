@@ -608,7 +608,7 @@ if menu == "Kasir Utama":
     with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
-            wwith nc1:
+            with nc1:
                 pdf_bytes = buat_pdf_nota(teks_nota)
                 st.download_button(
                     label="🖨️ Cetak / Unduh Nota (.pdf)",
