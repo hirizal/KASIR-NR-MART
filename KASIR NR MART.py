@@ -593,7 +593,7 @@ if menu == "Kasir Utama":
                 f"Kembali: Rp {nota['kembali']:,.0f}"
             )
 
-    def buat_pdf_nota(teks_nota: str) ->bytes:
+    def buat_pdf_nota(teks_nota: str) -> bytes:
         pdf = FPDF(orientation="P", unit="mm", format=(80, 160))
         pdf.set_margins(left=4, top=5, right=4)
         pdf.set_auto_page_break(auto=True, margin=5)
@@ -602,9 +602,8 @@ if menu == "Kasir Utama":
 
     for baris in teks_nota.splitlines():
         pdf.cell(0, 4, text=baris, new_x="LMARGIN", new_y="NEXT")
-        
-    return bytes(pdf.output())
-        
+         return bytes(pdf.output()  
+                      
     teks_nota = buat_teks_nota(nota, profil_toko)
     with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
