@@ -40,7 +40,7 @@ def data_awal_akun(nama_toko: str = "TOKO KASIR", pemilik: str = "Pemilik Toko")
         "riwayat_transaksi": [],
         "riwayat_hutang": [],
         "daftar_pelanggan": [
-            {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-", "Alamat KTP" : "-"},
+            {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-", "Alamat KTP": "-"},
         ],
     }
 
@@ -76,7 +76,16 @@ def normalisasi_akun(akun: dict, fallback_user: str) -> dict:
     if not isinstance(akun.get("riwayat_hutang"), list):
         akun["riwayat_hutang"] = []
     if not isinstance(akun.get("daftar_pelanggan"), list):
-        akun["daftar_pelanggan"] = [{"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-"}]
+        akun["daftar_pelanggan"] = [
+            {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-", "Alamat KTP": "-"}
+        ]
+    else:
+        for plg in akun["daftar_pelanggan"]:
+            if isinstance(plg, dict):
+                plg.setdefault("ID", "PLG")
+                plg.setdefault("Nama", "Pelanggan")
+                plg.setdefault("No. HP", "-")
+                plg.setdefault("Alamat KTP", "-")
 
     return akun
 
@@ -414,6 +423,19 @@ def buat_teks_nota(nota: dict, profil: dict) -> str:
     return "\n".join(lines)
 
 
+def buat_pdf_nota(teks_nota: str) -> bytes:
+    pdf = FPDF(orientation="P", unit="mm", format=(80, 160))
+    pdf.set_margins(left=4, top=5, right=4)
+    pdf.set_auto_page_break(auto=True, margin=5)
+    pdf.add_page()
+    pdf.set_font("Courier", size=8)
+
+    for baris in teks_nota.splitlines():
+        pdf.cell(0, 4, text=baris, new_x="LMARGIN", new_y="NEXT")
+
+    return bytes(pdf.output())
+
+
 # ==========================================
 # HALAMAN LOGIN / DAFTAR AKUN
 # ==========================================
@@ -593,19 +615,8 @@ if menu == "Kasir Utama":
                 f"Kembali: Rp {nota['kembali']:,.0f}"
             )
 
-    def buat_pdf_nota(teks_nota: str) -> bytes:
-        pdf = FPDF(orientation="P", unit="mm", format=(80, 160))
-        pdf.set_margins(left=4, top=5, right=4)
-        pdf.set_auto_page_break(auto=True, margin=5)
-        pdf.add_page()
-        pdf.set_font("Courier", size=8)
-
-    for baris in teks_nota.splitlines():
-        pdf.cell(0, 4, text=baris, new_x="LMARGIN", new_y="NEXT")
-    return bytes(pdf.output())  
-
-    teks_nota = buat_teks_nota(nota, profil_toko)
-    with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
+        teks_nota = buat_teks_nota(nota, profil_toko)
+        with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
             with nc1:
@@ -786,19 +797,16 @@ if menu == "Kasir Utama":
                 jml_berubah = jml_edit != jml_lama
 
                 if qty_berubah and not pcs_berubah and not jml_berubah:
-                    # QTY diubah -> Harga/Pcs tetap, Jumlah Harga = QTY * Harga/Pcs
                     qty_final = qty_edit
                     pcs_final = pcs_lama
                     jml_final = qty_final * pcs_final
                     ada_perubahan = True
                 elif pcs_berubah and not jml_berubah:
-                    # Harga/Pcs diubah -> QTY tetap, Jumlah Harga = QTY * Harga/Pcs baru
                     qty_final = qty_edit
                     pcs_final = pcs_edit
                     jml_final = qty_final * pcs_final
                     ada_perubahan = True
                 elif jml_berubah and not pcs_berubah:
-                    # Jumlah Harga diubah -> QTY tetap, Harga/Pcs menyesuaikan
                     qty_final = qty_edit
                     jml_final = jml_edit
                     pcs_final = int(round(jml_final / qty_final)) if qty_final > 0 else 0
@@ -840,7 +848,6 @@ if menu == "Kasir Utama":
         st.markdown('<div class="section-caption">3. Pembayaran, PPN &amp; Biaya</div>', unsafe_allow_html=True)
         st.metric("TOTAL BARANG", f"Rp {total_barang:,.0f}")
 
-        # PPN otomatis (%) + Ongkir + Biaya Tambahan
         p_col1, p_col2 = st.columns([1.1, 1.4], vertical_alignment="bottom")
         with p_col1:
             ppn_persen = st.number_input("PPN (%)", min_value=0.0, max_value=100.0, value=0.0, step=1.0)
@@ -1306,15 +1313,12 @@ elif menu == "Riwayat Hutang Pelanggan":
 elif menu == "Daftar Pelanggan":
     st.markdown(f"#### 👥 Daftar Pelanggan — {nama_toko_aktif}")
     with st.form("form_pelanggan", clear_on_submit=True):
-        c1, c2, c3, c4, = st.columns([2, 3, 3, 2])
+        c1, c2, c3, c4 = st.columns([2, 2.5, 2.5, 3])
         id_plg = c1.text_input("ID Pelanggan", placeholder="PLG02")
         nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
         hp_plg = c3.text_input("No. HP", placeholder="081298765432")
-        ala_plg= c4.text_input("Alamat_KTP", placeholder="RT003 RW003 Desa Betro Kecamatan Kemlagi Kabupaten Mojokerto")
-        with c4:
-            st.write("")
-            st.write("")
-            simpan_plg = st.form_submit_button("Tambah", use_container_width=True)
+        ktp_plg = c4.text_input("Alamat KTP", placeholder="Alamat sesuai KTP")
+        simpan_plg = st.form_submit_button("Tambah", use_container_width=True)
 
         if simpan_plg and id_plg.strip() and nama_plg.strip():
             akun["daftar_pelanggan"].append(
@@ -1322,7 +1326,7 @@ elif menu == "Daftar Pelanggan":
                     "ID": id_plg.strip().upper(),
                     "Nama": nama_plg.strip(),
                     "No. HP": hp_plg.strip() or "-",
-                    "Alamat KTP" : ala_plg.strip() or "-"
+                    "Alamat KTP": ktp_plg.strip() or "-",
                 }
             )
             db_save_account(active_user, akun)
