@@ -1296,7 +1296,7 @@ elif menu == "Daftar Pelanggan":
         id_plg = c1.text_input("ID Pelanggan", placeholder="PLG02")
         nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
         hp_plg = c3.text_input("No. HP", placeholder="081298765432")
-        ala = c4.text_input("Alamat_KTP", placeholder= ("RT003 RW003 Desa Betro Kecamatan Kemlagi Kabupaten Mojokerto")
+        ala_plg= c4.text_input("Alamat_KTP", placeholder="RT003 RW003 Desa Betro Kecamatan Kemlagi Kabupaten Mojokerto")
         with c4:
             st.write("")
             st.write("")
