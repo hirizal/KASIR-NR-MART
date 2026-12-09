@@ -343,7 +343,7 @@ def status_stok_display(qty_display: int) -> str:
 
 
 def buat_teks_nota(nota: dict, profil: dict) -> str:
-    lebar = 46
+    lebar = 42
     nama_toko = (profil.get("nama_toko") or "TOKO KASIR").strip().upper()[:lebar]
     alamat = (profil.get("alamat") or "").strip()
     no_telp = (profil.get("no_telp") or "").strip()
@@ -368,19 +368,19 @@ def buat_teks_nota(nota: dict, profil: dict) -> str:
             garis,
             f"No. INV   : {nota['no_pesanan']}",
             f"Tanggal   : {nota['tanggal']}",
-            f"Pelanggan : {nota['pelanggan']}",
+            f"Pelanggan : {nota['pelanggan'][:29]}",
             f"Metode    : {nota.get('metode_bayar', 'Cash')}",
             "-" * lebar,
-            f"{'Item':<20} {'Qty':>4} {'Harga/Pcs':>9} {'Jumlah':>10}",
+            f"{'Item':<17} {'Qty':>3} {'Harga':>9} {'Jumlah':>10}",
             "-" * lebar,
         ]
     )
     for it in nota["items"]:
-        nama_pendek = it["Nama Barang"][:20]
+        nama_pendek = it["Nama Barang"][:17]
         harga_pcs = int(it.get("Harga/Pcs", 0))
         jml_harga = int(it.get("Jumlah Harga", harga_pcs * int(it["QTY"])))
         lines.append(
-            f"{nama_pendek:<20} {it['QTY']:>4} {harga_pcs:>9,.0f} {jml_harga:>10,.0f}"
+            f"{nama_pendek:<17} {it['QTY']:>3} {harga_pcs:>9,.0f} {jml_harga:>10,.0f}"
         )
 
     total_barang = int(nota.get("total_barang", nota["total"]))
@@ -392,31 +392,32 @@ def buat_teks_nota(nota: dict, profil: dict) -> str:
     lines.extend(
         [
             "-" * lebar,
-            f"TOTAL BARANG      : Rp {total_barang:>14,.0f}",
+            f"{'TOTAL BARANG':<22}: Rp {total_barang:>14,.0f}",
         ]
     )
     if ppn_persen > 0 or ppn_nominal > 0:
-        lines.append(f"PPN ({ppn_persen:g}%)         : Rp {ppn_nominal:>14,.0f}")
+        label_ppn = f"PPN ({ppn_persen:g}%)"
+        lines.append(f"{label_ppn:<22}: Rp {ppn_nominal:>14,.0f}")
     if ongkir > 0:
-        lines.append(f"ONGKIR            : Rp {ongkir:>14,.0f}")
+        lines.append(f"{'ONGKIR':<22}: Rp {ongkir:>14,.0f}")
     if biaya_tambahan > 0:
-        lines.append(f"BIAYA TAMBAHAN    : Rp {biaya_tambahan:>14,.0f}")
+        lines.append(f"{'BIAYA TAMBAHAN':<22}: Rp {biaya_tambahan:>14,.0f}")
 
     lines.extend(
         [
             "-" * lebar,
-            f"GRAND TOTAL       : Rp {nota['total']:>14,.0f}",
-            f"DIBAYAR           : Rp {nota['tunai']:>14,.0f}",
+            f"{'GRAND TOTAL':<22}: Rp {nota['total']:>14,.0f}",
+            f"{'DIBAYAR':<22}: Rp {nota['tunai']:>14,.0f}",
         ]
     )
     if nota.get("metode_bayar") == "Hutang":
-        lines.append(f"SISA HUTANG       : Rp {nota.get('sisa_hutang', 0):>14,.0f}")
+        lines.append(f"{'SISA HUTANG':<22}: Rp {nota.get('sisa_hutang', 0):>14,.0f}")
     else:
-        lines.append(f"UANG KEMBALI      : Rp {nota['kembali']:>14,.0f}")
+        lines.append(f"{'UANG KEMBALI':<22}: Rp {nota['kembali']:>14,.0f}")
     lines.extend(
         [
             garis,
-            "Terima kasih telah berbelanja di tempat kami!".center(lebar),
+            "Terima kasih telah berbelanja!".center(lebar),
             garis,
         ]
     )
@@ -424,14 +425,19 @@ def buat_teks_nota(nota: dict, profil: dict) -> str:
 
 
 def buat_pdf_nota(teks_nota: str) -> bytes:
-    pdf = FPDF(orientation="P", unit="mm", format=(80, 160))
-    pdf.set_margins(left=4, top=5, right=4)
-    pdf.set_auto_page_break(auto=True, margin=5)
-    pdf.add_page()
-    pdf.set_font("Courier", size=8)
+    baris_list = teks_nota.splitlines()
+    tinggi_baris = 3.8
+    margin_atas_bawah = 6.0
+    tinggi_dinamis = max(65.0, (len(baris_list) * tinggi_baris) + (margin_atas_bawah * 2))
 
-    for baris in teks_nota.splitlines():
-        pdf.cell(0, 4, text=baris, new_x="LMARGIN", new_y="NEXT")
+    pdf = FPDF(orientation="P", unit="mm", format=(80, tinggi_dinamis))
+    pdf.set_margins(left=4, top=margin_atas_bawah, right=4)
+    pdf.set_auto_page_break(auto=False)
+    pdf.add_page()
+    pdf.set_font("Courier", size=7.2)
+
+    for baris in baris_list:
+        pdf.cell(0, tinggi_baris, text=baris, new_x="LMARGIN", new_y="NEXT")
 
     return bytes(pdf.output())
 
