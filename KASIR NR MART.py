@@ -1292,7 +1292,7 @@ elif menu == "Riwayat Hutang Pelanggan":
 elif menu == "Daftar Pelanggan":
     st.markdown(f"#### 👥 Daftar Pelanggan — {nama_toko_aktif}")
     with st.form("form_pelanggan", clear_on_submit=True):
-        c1, c2, c3, c4, c5 = st.columns([2, 3, 3, 2])
+        c1, c2, c3, c4, = st.columns([2, 3, 3, 2])
         id_plg = c1.text_input("ID Pelanggan", placeholder="PLG02")
         nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
         hp_plg = c3.text_input("No. HP", placeholder="081298765432")
