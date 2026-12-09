@@ -39,7 +39,7 @@ def data_awal_akun(nama_toko: str = "TOKO KASIR", pemilik: str = "Pemilik Toko")
         "riwayat_transaksi": [],
         "riwayat_hutang": [],
         "daftar_pelanggan": [
-            {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-"},
+            {"ID": "PLG01", "Nama": "Pelanggan Umum", "No. HP": "-", "Alamat KTP" : "-"},
         ],
     }
 
@@ -406,7 +406,7 @@ def buat_teks_nota(nota: dict, profil: dict) -> str:
     lines.extend(
         [
             garis,
-            "Terima kasih telah berbelanja!".center(lebar),
+            "Terima kasih telah berbelanja di tempat kami!".center(lebar),
             garis,
         ]
     )
@@ -597,9 +597,9 @@ if menu == "Kasir Utama":
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
             with nc1:
                 st.download_button(
-                    label="🖨️ Cetak / Unduh Nota (.txt)",
+                    label="🖨️ Cetak / Unduh Nota (.pdf)",
                     data=teks_nota,
-                    file_name=f"{nota['no_pesanan']}_nota.txt",
+                    file_name=f"{nota['no_pesanan']}_nota.pdf",
                     mime="text/plain",
                     use_container_width=True,
                     type="primary",
@@ -1296,6 +1296,7 @@ elif menu == "Daftar Pelanggan":
         id_plg = c1.text_input("ID Pelanggan", placeholder="PLG02")
         nama_plg = c2.text_input("Nama Pelanggan", placeholder="Siti Aminah")
         hp_plg = c3.text_input("No. HP", placeholder="081298765432")
+        alamat = c4.text_input("Alamat_KTP", placeholder= ("RT003 RW003 Desa Betro Kecamatan Kemlagi Kabupaten Mojokerto")
         with c4:
             st.write("")
             st.write("")
@@ -1307,6 +1308,7 @@ elif menu == "Daftar Pelanggan":
                     "ID": id_plg.strip().upper(),
                     "Nama": nama_plg.strip(),
                     "No. HP": hp_plg.strip() or "-",
+                    "Alamat KTP" : alamat_plg.strip() or "-"
                 }
             )
             db_save_account(active_user, akun)
