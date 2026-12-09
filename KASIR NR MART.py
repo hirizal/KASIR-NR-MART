@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta, timezone
+from fpdf import FPDF
 import hashlib
 import json
 import sqlite3
@@ -591,19 +592,32 @@ if menu == "Kasir Utama":
                 f"Grand Total: Rp {nota['total']:,.0f} | Bayar: Rp {nota['tunai']:,.0f} | "
                 f"Kembali: Rp {nota['kembali']:,.0f}"
             )
+
+    def buat_pdf_nota(teks_nota: str) ->bytes:
+        pdf = FPDF(orientation="P", unit="mm", format=(80, 160))
+    pdf.set_margins(left=4, top=5, right=4)
+    pdf.set_auto_page_break(auto=True, margin=5)
+    pdf.add_page()
+    pdf.set_font("Courier", size=8)
+
+    for baris in teks_nota.splitlines():
+        pdf.cell(0, 4, text=baris, new_x="LMARGIN", new_y="NEXT")
+
+    return bytes(pdf.output())
         teks_nota = buat_teks_nota(nota, profil_toko)
         with st.expander("🧾 Bukti Nota Pembayaran (Siap Cetak)", expanded=True):
             st.code(teks_nota, language="text")
             nc1, nc2, nc3 = st.columns([3.0, 2.0, 5.0])
-            with nc1:
+            wwith nc1:
+                pdf_bytes = buat_pdf_nota(teks_nota)
                 st.download_button(
-                label="🖨️ Cetak / Unduh Nota (.txt)",
-                data=teks_nota,
-                file_name=f"{nota['no_pesanan']}_nota.txt",
-                mime="text/plain",
-                use_container_width=True,
-                type="primary",
-            )
+                    label="🖨️ Cetak / Unduh Nota (.pdf)",
+                    data=pdf_bytes,
+                    file_name=f"{nota['no_pesanan']}_nota.pdf",
+                    mime="application/pdf",
+                    use_container_width=True,
+                    type="primary",
+                )
             with nc2:
                 if st.button("Tutup Nota", use_container_width=True):
                     st.session_state.nota_terakhir = None
