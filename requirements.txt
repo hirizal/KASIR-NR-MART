@@ -3,3 +3,5 @@ opencv-python-headless
 pyzbar
 pandas
 fpdf2
+SQLAlchemy
+pymysql
