@@ -2,9 +2,9 @@ from datetime import datetime, timedelta, timezone
 from fpdf import FPDF
 import hashlib
 import json
-import sqlite3
 import textwrap
 import pandas as pd
+from sqlalchemy import text
 import streamlit as st
 
 st.set_page_config(
@@ -14,7 +14,6 @@ st.set_page_config(
 )
 
 WIB = timezone(timedelta(hours=7))
-DB_FILE = "kasir_pos.db"
 
 
 def waktu_wib(fmt: str = "%d-%m-%Y %H:%M:%S") -> str:
@@ -91,56 +90,72 @@ def normalisasi_akun(akun: dict, fallback_user: str) -> dict:
 
 
 # ==========================================
-# LAPISAN DATABASE SQLITE (PERMANEN & RINGAN)
+# LAPISAN DATABASE MYSQL CLOUD (PERMANEN)
 # ==========================================
 def get_db_conn():
-    conn = sqlite3.connect(DB_FILE, check_same_thread=False)
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS users (
-            username TEXT PRIMARY KEY,
-            password_hash TEXT NOT NULL,
-            nama_toko TEXT NOT NULL,
-            nama_pemilik TEXT NOT NULL
-        )
-        """
-    )
-    conn.execute(
-        """
-        CREATE TABLE IF NOT EXISTS account_data (
-            username TEXT PRIMARY KEY,
-            payload_json TEXT NOT NULL
-        )
-        """
-    )
-    conn.commit()
-    return conn
+    return st.connection("mysql", type="sql")
 
 
 def init_db_default():
     conn = get_db_conn()
-    cur = conn.execute("SELECT COUNT(*) FROM users")
-    if cur.fetchone()[0] == 0:
-        default_data = data_awal_akun("TOKO KASIR", "Pemilik Toko")
-        conn.execute(
-            "INSERT INTO users (username, password_hash, nama_toko, nama_pemilik) VALUES (?, ?, ?, ?)",
-            ("demo", hash_sandi("1234"), "TOKO KASIR", "Pemilik Toko"),
+    with conn.session as s:
+        s.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS users (
+                    username VARCHAR(100) PRIMARY KEY,
+                    password_hash VARCHAR(255) NOT NULL,
+                    nama_toko VARCHAR(150) NOT NULL,
+                    nama_pemilik VARCHAR(150) NOT NULL
+                )
+                """
+            )
         )
-        conn.execute(
-            "INSERT INTO account_data (username, payload_json) VALUES (?, ?)",
-            ("demo", json.dumps(default_data, ensure_ascii=False)),
+        s.execute(
+            text(
+                """
+                CREATE TABLE IF NOT EXISTS account_data (
+                    username VARCHAR(100) PRIMARY KEY,
+                    payload_json LONGTEXT NOT NULL
+                )
+                """
+            )
         )
-        conn.commit()
-    conn.close()
+        jumlah = s.execute(text("SELECT COUNT(*) FROM users")).scalar()
+        if jumlah == 0:
+            default_data = data_awal_akun("TOKO KASIR", "Pemilik Toko")
+            s.execute(
+                text(
+                    "INSERT INTO users (username, password_hash, nama_toko, nama_pemilik) "
+                    "VALUES (:u, :p, :t, :m)"
+                ),
+                {
+                    "u": "demo",
+                    "p": hash_sandi("1234"),
+                    "t": "TOKO KASIR",
+                    "m": "Pemilik Toko",
+                },
+            )
+            s.execute(
+                text("INSERT INTO account_data (username, payload_json) VALUES (:u, :j)"),
+                {
+                    "u": "demo",
+                    "j": json.dumps(default_data, ensure_ascii=False),
+                },
+            )
+        s.commit()
 
 
 def db_get_user(username: str):
     conn = get_db_conn()
-    row = conn.execute(
-        "SELECT username, password_hash, nama_toko, nama_pemilik FROM users WHERE username = ?",
-        (username,),
-    ).fetchone()
-    conn.close()
+    with conn.session as s:
+        row = s.execute(
+            text(
+                "SELECT username, password_hash, nama_toko, nama_pemilik "
+                "FROM users WHERE username = :u"
+            ),
+            {"u": username},
+        ).fetchone()
     if not row:
         return None
     return {
@@ -156,26 +171,37 @@ def db_create_user(username: str, password: str, nama_toko: str, nama_pemilik: s
         return False
     conn = get_db_conn()
     awal = data_awal_akun(nama_toko, nama_pemilik)
-    conn.execute(
-        "INSERT INTO users (username, password_hash, nama_toko, nama_pemilik) VALUES (?, ?, ?, ?)",
-        (username, hash_sandi(password), nama_toko, nama_pemilik),
-    )
-    conn.execute(
-        "INSERT INTO account_data (username, payload_json) VALUES (?, ?)",
-        (username, json.dumps(awal, ensure_ascii=False)),
-    )
-    conn.commit()
-    conn.close()
+    with conn.session as s:
+        s.execute(
+            text(
+                "INSERT INTO users (username, password_hash, nama_toko, nama_pemilik) "
+                "VALUES (:u, :p, :t, :m)"
+            ),
+            {
+                "u": username,
+                "p": hash_sandi(password),
+                "t": nama_toko,
+                "m": nama_pemilik,
+            },
+        )
+        s.execute(
+            text("INSERT INTO account_data (username, payload_json) VALUES (:u, :j)"),
+            {
+                "u": username,
+                "j": json.dumps(awal, ensure_ascii=False),
+            },
+        )
+        s.commit()
     return True
 
 
 def db_load_account(username: str) -> dict:
     conn = get_db_conn()
-    row = conn.execute(
-        "SELECT payload_json FROM account_data WHERE username = ?",
-        (username,),
-    ).fetchone()
-    conn.close()
+    with conn.session as s:
+        row = s.execute(
+            text("SELECT payload_json FROM account_data WHERE username = :u"),
+            {"u": username},
+        ).fetchone()
     if row and row[0]:
         try:
             parsed = json.loads(row[0])
@@ -194,24 +220,29 @@ def db_load_account(username: str) -> dict:
 def db_save_account(username: str, akun: dict) -> None:
     conn = get_db_conn()
     profil = akun.get("profil", {})
-    conn.execute(
-        "UPDATE users SET nama_toko = ?, nama_pemilik = ? WHERE username = ?",
-        (
-            profil.get("nama_toko", username.upper()),
-            profil.get("nama_pemilik", "Pemilik Toko"),
-            username,
-        ),
-    )
-    conn.execute(
-        """
-        INSERT INTO account_data (username, payload_json)
-        VALUES (?, ?)
-        ON CONFLICT(username) DO UPDATE SET payload_json = excluded.payload_json
-        """,
-        (username, json.dumps(akun, ensure_ascii=False)),
-    )
-    conn.commit()
-    conn.close()
+    with conn.session as s:
+        s.execute(
+            text("UPDATE users SET nama_toko = :t, nama_pemilik = :m WHERE username = :u"),
+            {
+                "t": profil.get("nama_toko", username.upper()),
+                "m": profil.get("nama_pemilik", "Pemilik Toko"),
+                "u": username,
+            },
+        )
+        s.execute(
+            text(
+                """
+                INSERT INTO account_data (username, payload_json)
+                VALUES (:u, :j)
+                ON DUPLICATE KEY UPDATE payload_json = VALUES(payload_json)
+                """
+            ),
+            {
+                "u": username,
+                "j": json.dumps(akun, ensure_ascii=False),
+            },
+        )
+        s.commit()
 
 
 init_db_default()
