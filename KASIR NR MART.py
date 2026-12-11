@@ -243,7 +243,55 @@ def db_save_account(username: str, akun: dict) -> None:
             },
         )
         s.commit()
+    
+def db_load_account(email: str) -> dict:
+    conn = get_db_conn()
+    with conn.session as s:
+        row = s.execute(
+            text("SELECT payload_json FROM account_data WHERE email = :u"),
+            {"u": email},
+        ).fetchone()
+    if row and row[0]:
+        try:
+            parsed = json.loads(row[0])
+            return normalisasi_akun(parsed, email)
+        except Exception:
+            pass
+    u_info = db_get_user(email) or {}
+    awal = data_awal_akun(
+        u_info.get("nama_toko", akun.upper()),
+        u_info.get("nama_pemilik", "Pemilik Toko"),
+    )
+    db_save_account(akun, awal)
+    return awal
 
+
+def db_save_account(akun: str, akun: dict) -> None:
+    conn = get_db_conn()
+    profil = akun.get("profil", {})
+    with conn.session as s:
+        s.execute(
+            text("UPDATE users SET nama_toko = :t, nama_pemilik = :m WHERE username = :u"),
+            {
+                "t": profil.get("nama_toko", username.upper()),
+                "m": profil.get("nama_pemilik", "Pemilik Toko"),
+                "u": username,
+            },
+        )
+        s.execute(
+            text(
+                """
+                INSERT INTO account_data (akun, payload_json)
+                VALUES (:u, :j)
+                ON DUPLICATE KEY UPDATE payload_json = VALUES(payload_json)
+                """
+            ),
+            {
+                "u": username,
+                "j": json.dumps(akun, ensure_ascii=False),
+            },
+        )
+        s.commit()
 
 init_db_default()
 
