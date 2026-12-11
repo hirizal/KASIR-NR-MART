@@ -266,7 +266,7 @@ def db_load_account(email: str) -> dict:
     return awal
 
 
-def db_save_account(akun: str, akun: dict) -> None:
+def db_save_account(username: str, akun: dict) -> None:
     conn = get_db_conn()
     profil = akun.get("profil", {})
     with conn.session as s:
